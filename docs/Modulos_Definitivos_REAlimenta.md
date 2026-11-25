@@ -37,8 +37,10 @@ Hay dos botones: **Llamar**, con un enlace `tel:` que abre el teléfono, y **Wha
 
 **Por qué este diseño:**
 - Es corto: se puede dictar o escribir.
-- No se puede inventar sin conocer la fecha exacta del registro.
+- Permite localizar el registro, cuya consulta exige autorización en el servidor.
 - No necesita una columna nueva: siempre se recalcula igual.
+
+Es una referencia corta y determinista. No es un secreto, una firma digital ni una prueba de que el contenido de un PDF no haya sido alterado.
 
 La versión anterior era una huella de 16 caracteres que solo calculaba el navegador y no se podía consultar.
 

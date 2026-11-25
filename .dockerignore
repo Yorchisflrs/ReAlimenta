@@ -7,6 +7,8 @@ node_modules
 tmp
 test-results
 playwright-report
+.reports
+.github
 tests
 docs
 uploads

@@ -1,5 +1,6 @@
 import mysql from 'mysql2/promise';
 import { config } from './config.js';
+import { logFailure } from './logging.js';
 
 // Cada conexión nueva usa hora de Lima (UTC-5, sin horario de verano), modo estricto para que MySQL
 // rechace valores truncados o enum inválidos, y READ COMMITTED para que las lecturas posteriores a un
@@ -35,7 +36,7 @@ export const pool = mysql.createPool({
 });
 pool.on('connection', connection => {
   for (const sql of SESSION_SETUP) connection.query(sql, error => {
-    if (error) console.error('No se pudo configurar la sesión MySQL:', error.code || error.message);
+    if (error) logFailure('database_session_setup_failed', error);
   });
 });
 

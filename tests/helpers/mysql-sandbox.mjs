@@ -8,11 +8,14 @@ import os from 'node:os';
 import path from 'node:path';
 import mysql from 'mysql2/promise';
 
-// Instancia MariaDB temporal y aislada para las pruebas: binarios de XAMPP, carpeta temporal y puerto libre.
+// Instancia MariaDB temporal y aislada: XAMPP en Windows o utilidades MariaDB en Linux,
+// siempre con carpeta temporal y puerto libre.
 // Nunca se conecta al servidor MySQL principal (3306) ni a la base "realimenta" del usuario.
 const execute = promisify(execFile);
-const binDir = process.env.MYSQL_BIN_DIR || 'C:/xampp/mysql/bin';
-const exe = name => path.join(binDir, process.platform === 'win32' ? `${name}.exe` : name);
+const windows = process.platform === 'win32';
+const binDir = process.env.MYSQL_BIN_DIR || (windows ? 'C:/xampp/mysql/bin' : '');
+const commands = { mysql_install_db: 'mariadb-install-db', mysqld: 'mariadbd', mysqladmin: 'mariadb-admin' };
+const exe = name => binDir ? path.join(binDir, windows ? `${name}.exe` : name) : commands[name];
 const structure = fileURLToPath(new URL('../fixtures/estructura_realimenta.sql', import.meta.url));
 export const SANDBOX_DATABASE = 'realimenta_prueba';
 
@@ -25,6 +28,14 @@ async function freePort() {
 }
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function removeTemporary(target, sandboxDirectory) {
+  const parent = path.resolve(os.tmpdir());
+  const directory = path.resolve(sandboxDirectory);
+  const resolved = path.resolve(target);
+  if (path.dirname(directory) !== parent || !path.basename(directory).startsWith('realimenta-mysql-') ||
+      (resolved !== directory && resolved !== path.join(directory, 'data'))) throw new Error('Se rechazó una limpieza fuera de la instancia temporal.');
+  await rm(resolved, { recursive: true, force: true });
+}
 // mysql_install_db.exe falla si varias suites inicializan instancias a la vez: se serializa entre procesos.
 async function exclusive(task) {
   const lock = path.join(os.tmpdir(), 'realimenta-mysql-sandbox.lock');
@@ -42,9 +53,11 @@ async function exclusive(task) {
 }
 async function install(datadir, port) {
   for (let attempt = 1; ; attempt++) {
-    try { return await execute(exe('mysql_install_db'), [`--datadir=${datadir}`, `--port=${port}`, '--silent'], { windowsHide: true }); }
+    const args = windows ? [`--datadir=${datadir}`, `--port=${port}`, '--silent']
+      : ['--no-defaults', `--datadir=${datadir}`, '--auth-root-authentication-method=normal', '--skip-test-db'];
+    try { return await execute(exe('mysql_install_db'), args, { windowsHide: true, timeout: 120000 }); }
     catch (error) {
-      await rm(datadir, { recursive: true, force: true });
+      await removeTemporary(datadir, path.dirname(datadir));
       if (attempt >= 3) throw error;
       await sleep(500 * attempt);
     }
@@ -59,8 +72,14 @@ export async function startSandbox() {
     const port = await exclusive(async () => {
       const free = await freePort();
       await install(datadir, free);
-      child = spawn(exe('mysqld'), [`--defaults-file=${path.join(datadir, 'my.ini')}`, '--bind-address=127.0.0.1', '--skip-name-resolve', '--console'], { stdio: 'ignore', windowsHide: true });
+      const args = windows ? [`--defaults-file=${path.join(datadir, 'my.ini')}`]
+        : ['--no-defaults', `--datadir=${datadir}`, `--port=${free}`, `--socket=${path.join(dir, 'server.sock')}`, `--pid-file=${path.join(dir, 'server.pid')}`, `--log-error=${path.join(dir, 'server.log')}`];
+      child = spawn(exe('mysqld'), [...args, '--bind-address=127.0.0.1', '--skip-name-resolve', '--console'], { stdio: 'ignore', windowsHide: true });
+      let startupError;
+      child.once('error', error => { startupError = error; });
       for (let attempt = 0; attempt < 80 && !admin; attempt++) {
+        if (startupError) throw startupError;
+        if (child.exitCode !== null) break;
         try { admin = await mysql.createConnection({ host: '127.0.0.1', port: free, user: 'root', password: '', multipleStatements: true }); }
         catch { await sleep(250); }
       }
@@ -72,7 +91,7 @@ export async function startSandbox() {
     await admin?.end().catch(() => {});
     child?.kill();
     await sleep(500);
-    await rm(dir, { recursive: true, force: true }).catch(() => {});
+    await removeTemporary(dir, dir).catch(() => {});
     throw error;
   }
 }
@@ -94,10 +113,10 @@ async function prepare(dir, datadir, port, child, admin) {
     port, dir, uploads,
     connect: () => mysql.createConnection({ host: '127.0.0.1', port, user: 'root', password: '', database: SANDBOX_DATABASE, timezone: '-05:00', decimalNumbers: true }),
     async stop() {
-      try { await execute(exe('mysqladmin'), ['-h127.0.0.1', `-P${port}`, '-uroot', 'shutdown'], { windowsHide: true }); } catch { child.kill(); }
+      try { await execute(exe('mysqladmin'), ['--no-defaults', '-h127.0.0.1', `-P${port}`, '-uroot', 'shutdown'], { windowsHide: true }); } catch { child.kill(); }
       await new Promise(resolve => { if (child.exitCode !== null) resolve(); else { child.once('exit', resolve); setTimeout(resolve, 10000); } });
       for (let attempt = 0; attempt < 10; attempt++) {
-        try { await rm(dir, { recursive: true, force: true }); return; }
+        try { await removeTemporary(dir, dir); return; }
         catch { await new Promise(resolve => setTimeout(resolve, 300)); }
       }
     }

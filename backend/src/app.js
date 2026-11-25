@@ -16,12 +16,14 @@ import { notificationRouter } from './notifications.js';
 import { adminRouter } from './admin.js';
 import { verificationRouter, documentMediaRouter } from './verification.js';
 import { ensureCatalogs, activeValues } from './catalogs.js';
+import { requestContext, logFailure } from './logging.js';
 
 const root = config.root;
 export { pool };
 export function createApp() {
   const app = express();
   app.disable('x-powered-by');
+  app.use(requestContext);
   // Railway termina HTTPS y reenvía la petición a Express a través de su proxy.
   if (config.production) app.set('trust proxy', 1);
   app.use(helmet({
@@ -54,7 +56,7 @@ export function createApp() {
       const row = (await db.query('SELECT DATABASE() AS base_de_datos, NOW() AS server_time')).rows[0];
       res.json({ data: { status: 'ok', mysql: true, ...(config.production ? {} : { database: row.base_de_datos }), server_time: row.server_time, timezone: 'America/Lima' } });
     } catch (error) {
-      console.error('Prueba de salud MySQL fallida:', error.code || error.message);
+      logFailure('database_health_failed', error, { request: req, status: 503 });
       res.status(503).json({ error: { code: 'DATABASE_UNAVAILABLE', message: 'No se pudo conectar con la base de datos MySQL.' } });
     }
   });
@@ -68,7 +70,7 @@ export function createApp() {
         tablas_faltantes: schema.tablasFaltantes, columnas_faltantes: schema.columnasFaltantes
       } });
     } catch (error) {
-      console.error('Prueba de conexión MySQL fallida:', error.code || error.message);
+      logFailure('database_check_failed', error, { request: req, status: 503 });
       res.status(503).json({ error: { code: 'DATABASE_UNAVAILABLE', message: 'No se pudo establecer la conexión con MySQL. Revise que MySQL esté iniciado en XAMPP y la configuración de .env.' } });
     }
   });

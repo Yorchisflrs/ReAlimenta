@@ -1,0 +1,52 @@
+/* Legibilidad y navegación: criterios verificables de WCAG 2.2.
+   El verde es identidad visual; la comprensión también depende del texto y los iconos. */
+:root { --muted: #52675b; }
+
+:is(.mvp-app, .mvp-public, .mvp-auth-page) :is(input, select, textarea, button, a):focus-visible,
+body main:focus-visible {
+  outline: 3px solid #07523f;
+  outline-offset: 3px;
+  box-shadow: 0 0 0 2px #fff;
+}
+
+body :is(.field-hint, .small-muted, .brand-tagline, .photo-referential-label) {
+  color: #52675b;
+  font-size: .875rem;
+  line-height: 1.6;
+}
+
+body :is(.form-section-panel, .route-controls, .mvp-dialog, .auth-card, .mvp-auth-card) label,
+body .photo-file-field,
+body .photo-upload-intro p,
+body .form-section-heading p,
+body .check-row,
+body .photo-preview-grid figcaption {
+  font-size: .875rem;
+  line-height: 1.6;
+}
+
+body :is(.form-section-panel, .mvp-dialog, .auth-card, .mvp-auth-card) .form-control {
+  font-size: 1rem;
+}
+
+body :is(.custody-timeline, .custody-condition, .evaluation-values) :is(p, small, dt, dd),
+body :is(.timeline-place, .timeline-condition, .custody-refresh-stamp, .custody-eta, .evaluation-footnote) {
+  font-size: .875rem;
+  line-height: 1.6;
+}
+
+body :is(.custody-timeline p, .custody-timeline small, .custody-condition dt, .custody-condition dd, .custody-condition dd small, .evaluation-values small, .timeline-place, .custody-refresh-stamp, .evaluation-footnote) {
+  color: #52675b;
+}
+
+body .photo-remove { min-width: 32px; min-height: 32px; }
+
+@media (prefers-reduced-motion: reduce) {
+  html, html:focus-within { scroll-behavior: auto; }
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

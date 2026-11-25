@@ -1,0 +1,67 @@
+{
+  "schema_version": 1,
+  "scope": "Diecinueve controles de validación seleccionados para esta revisión. No representan todos los requisitos del producto.",
+  "coverage_thresholds": { "lines_percent": 90, "branches_percent": 75, "functions_percent": 90 },
+  "controls": [
+    { "id": "CV-01", "title": "Sesión, roles y protección CSRF", "checks": [
+      { "file": "tests/backend.test.mjs", "name": "Autenticación: tabla usuarios" },
+      { "file": "tests/backend.test.mjs", "name": "Seguridad: autenticación, roles, CSRF" }
+    ] },
+    { "id": "CV-02", "title": "Publicación, fechas, edición y cancelación", "checks": [
+      { "file": "tests/backend.test.mjs", "name": "Donaciones: creación, consulta" },
+      { "file": "tests/backend.test.mjs", "name": "Donación: conserva distrito" }
+    ] },
+    { "id": "CV-03", "title": "Cinco fotos, borrador privado y recuperación de carga", "checks": [
+      { "file": "tests/photos.test.mjs", "name": "Fotografías: máximo de cinco" },
+      { "file": "tests/mejoras.spec.mjs", "name": "Si falla una foto, el borrador privado" }
+    ] },
+    { "id": "CV-04", "title": "Solicitud y aceptación única bajo concurrencia", "checks": [
+      { "file": "tests/backend.test.mjs", "name": "Solicitudes: creación pendiente" },
+      { "file": "tests/backend.test.mjs", "name": "Aceptación transaccional única" }
+    ] },
+    { "id": "CV-05", "title": "Custodia, recepción e incidencias", "checks": [
+      { "file": "tests/backend.test.mjs", "name": "Custodia: transferencias requieren" },
+      { "file": "tests/backend.test.mjs", "name": "Custodia: una incidencia crítica abierta" }
+    ] },
+    { "id": "CV-06", "title": "Notificaciones y contacto después de aceptar", "checks": [
+      { "file": "tests/backend.test.mjs", "name": "Notificaciones y contacto" }
+    ] },
+    { "id": "CV-07", "title": "Administración y expediente de verificación", "checks": [
+      { "file": "tests/backend.test.mjs", "name": "Administración: verificar, poner en revisión" },
+      { "file": "tests/backend.test.mjs", "name": "Expediente: el administrador adjunta documentos" }
+    ] },
+    { "id": "CV-08", "title": "Comprobantes y consulta autorizada de códigos", "checks": [
+      { "file": "tests/backend.test.mjs", "name": "Código de verificación: corto" },
+      { "file": "tests/mejoras.spec.mjs", "name": "Cinco fotos, vista previa y borradores; ruta" }
+    ] },
+    { "id": "CV-09", "title": "Reportes de impacto por periodo y unidad", "checks": [
+      { "file": "tests/backend.test.mjs", "name": "Reportes de impacto: entregas" }
+    ] },
+    { "id": "CV-10", "title": "Rutas, semáforo temporal y fallo del proveedor", "checks": [
+      { "file": "tests/logistics.test.mjs", "name": "El semáforo compara límites" },
+      { "file": "tests/logistics.test.mjs", "name": "Si el proveedor de mapas falla" },
+      { "file": "tests/providers.test.mjs", "name": "Búsqueda de direcciones:" }
+    ] },
+    { "id": "CV-11", "title": "Recuperación de cuenta y consumo atómico del código", "checks": [
+      { "file": "tests/recovery.test.mjs", "name": "Recuperación: dos restablecimientos simultáneos" },
+      { "file": "tests/recovery-smtp.test.mjs", "name": "Correo real: código solo al destinatario" }
+    ] },
+    { "id": "CV-12", "title": "Privacidad de archivos y eliminación de metadatos", "checks": [
+      { "file": "tests/photos.test.mjs", "name": "Fotografías privadas: dueño/admin" },
+      { "file": "tests/photos.test.mjs", "name": "Fotografías: JPG válido se recodifica" }
+    ] },
+    { "id": "CV-13", "title": "Errores sin datos sensibles y correlación de peticiones", "checks": [
+      { "file": "tests/logging.test.mjs", "name": "Bitácora técnica: errores SQL" },
+      { "file": "tests/logging.test.mjs", "name": "Errores HTTP: identificador propio" }
+    ] },
+    { "id": "CV-14", "title": "Accesibilidad básica de teclado, movimiento y formulario móvil", "checks": [
+      { "file": "tests/accessibility.spec.mjs", "name": "Accesibilidad básica:" },
+      { "file": "tests/accessibility.spec.mjs", "name": "Legibilidad:" }
+    ] },
+    { "id": "CV-15", "title": "Recuperación con proveedor SMTP externo", "pending_reason": "La prueba automatizada usa un servidor SMTP local controlado. Falta comprobar entrega real en la instalación de destino." },
+    { "id": "CV-16", "title": "Rendimiento bajo carga representativa", "pending_reason": "Falta definir carga objetivo y medir p95, errores y recursos en un entorno comparable a producción." },
+    { "id": "CV-17", "title": "Restauración probada de datos y archivos", "pending_reason": "Falta ensayar restauración de un respaldo MySQL y del volumen privado, y medir RPO/RTO." },
+    { "id": "CV-18", "title": "Despliegue Railway con HTTPS y persistencia", "pending_reason": "Dockerfile y configuración existen; falta construir, desplegar y comprobar reinicios con datos y archivos persistentes." },
+    { "id": "CV-19", "title": "Usabilidad con público objetivo y accesibilidad completa", "pending_reason": "Falta evaluación con personas representativas, incluidas personas mayores, y revisión WCAG completa. Las pruebas básicas no acreditan conformidad AA." }
+  ]
+}

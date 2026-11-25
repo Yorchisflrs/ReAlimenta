@@ -11,14 +11,14 @@ export default defineConfig({
   expect: { timeout: 12_000 },
   reporter: [
     ['list'],
-    ['json', { outputFile: 'docs/evidencias/ui-playwright.json' }]
+    ['json', { outputFile: process.env.UI_REPORT_FILE || 'docs/evidencias/ui-playwright.json' }]
   ],
   use: {
     baseURL: process.env.UI_BASE_URL || 'http://127.0.0.1:3000',
     browserName: 'chromium',
     headless: true,
     launchOptions: {
-      executablePath: process.env.PLAYWRIGHT_CHROME_PATH || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'
+      executablePath: process.env.PLAYWRIGHT_CHROME_PATH || (process.platform === 'win32' ? 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe' : undefined)
     },
     viewport: { width: 1440, height: 1000 },
     locale: 'es-PE',
@@ -27,5 +27,6 @@ export default defineConfig({
     navigationTimeout: 30_000,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure'
-  }
+  },
+  outputDir: process.env.UI_RESULTS_DIR || 'test-results'
 });

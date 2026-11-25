@@ -1,3 +1,5 @@
+import { logFailure } from './logging.js';
+
 export function fail(status, code, message, details) {
   const error = new Error(message);
   Object.assign(error, { status, code, details });
@@ -18,30 +20,25 @@ const CONFLICTS = {
 const INVALID_DATA = new Set(['ER_DATA_TOO_LONG', 'WARN_DATA_TRUNCATED', 'ER_TRUNCATED_WRONG_VALUE',
   'ER_TRUNCATED_WRONG_VALUE_FOR_FIELD', 'ER_WARN_DATA_OUT_OF_RANGE', 'ER_BAD_NULL_ERROR', 'ER_NO_DEFAULT_FOR_FIELD']);
 
-function databaseLog(req, error) {
-  // Registro técnico solo en la consola del servidor; nunca se envía el mensaje SQL al navegador.
-  console.error(`${req.method} ${req.path}: [${error.code || 'ERROR'}] ${error.sqlMessage || error.message}`);
-}
-
 export function errorHandler(error, req, res, next) {
   if (res.headersSent) return next(error);
   if (error.type === 'entity.too.large') return res.status(413).json({ error: { code: 'FILE_TOO_LARGE', message: 'La fotografía supera 5 MB, o el contenido enviado excede el tamaño permitido.' } });
   if (error.type === 'entity.parse.failed') return res.status(400).json({ error: { code: 'INVALID_JSON', message: 'El contenido enviado no es JSON válido.' } });
   if (!error.status && CONFLICTS[error.code]) {
-    databaseLog(req, error);
+    logFailure('database_conflict', error, { request: req, status: 409 });
     const [code, message] = CONFLICTS[error.code];
     return res.status(409).json({ error: { code, message } });
   }
   if (!error.status && INVALID_DATA.has(error.code)) {
-    databaseLog(req, error);
+    logFailure('database_invalid_data', error, { request: req, status: 422 });
     return res.status(422).json({ error: { code: 'VALIDATION_ERROR', message: 'Algún dato supera el tamaño o el formato permitido por la base de datos. Revise el formulario.' } });
   }
   const unavailable = !error.status && UNAVAILABLE.has(error.code);
   const status = error.status || (unavailable ? 503 : 500);
-  if (status >= 500) databaseLog(req, error);
+  if (status >= 500) logFailure('request_failed', error, { request: req, status });
   res.status(status).json({ error: {
     code: error.status ? (error.code || 'ERROR') : (unavailable ? 'DATABASE_UNAVAILABLE' : 'INTERNAL_ERROR'),
     message: error.status ? error.message : (unavailable ? 'La base de datos MySQL no está disponible. Intente nuevamente en unos momentos.' : 'No se pudo completar la operación. Intente nuevamente.'),
-    ...(error.details ? { details: error.details } : {})
+    ...(error.status && error.details ? { details: error.details } : {})
   } });
 }

@@ -104,7 +104,17 @@ npm run test:ui
 
 `npm test` **nunca usa la base `realimenta`**: cada suite levanta una instancia MariaDB temporal con los binarios de XAMPP (carpeta temporal y puerto libre), aplica la copia de estructura [`tests/fixtures/estructura_realimenta.sql`](tests/fixtures/estructura_realimenta.sql) y la elimina al terminar. Si XAMPP no está en `C:\xampp`, definir `MYSQL_BIN_DIR`. Se ejecutan contra una base temporal. Incluyen código de verificación, expediente con documentos, rechazo subsanable, edición administrativa, avisos, contacto entre las partes, recojo no realizado y reapertura, recepción con problemas, verificación y suspensión de cuentas, listas del sistema, reportes, consentimiento y declaración del donante, fotografías (las cinco imágenes aportadas por el usuario, tipos, MIME real, 5 MB, 25 MP, máximo 5, portada, permisos y ausencia de huérfanos ante fallos de MySQL o disco), catálogo sin canceladas/finalizadas/expiradas, solicitudes, aceptación concurrente con `asignaciones` UNIQUE y rollback, custodia, incidencias, sesiones, recuperación, roles, CSRF e integridad referencial.
 
-`test:ui` ejecuta 10 recorridos en Chrome con Playwright: levanta la aplicación sobre una base MariaDB temporal (tampoco toca la base `realimenta`) y guarda evidencias en `docs/evidencias/`. Los resultados dependen de la ejecución local. Definir `PLAYWRIGHT_CHROME_PATH` si Chrome no está en la ruta habitual.
+`test:ui` ejecuta los recorridos de `tests/*.spec.mjs` con Playwright: levanta la aplicación sobre una base MariaDB temporal (tampoco toca la base `realimenta`) y guarda evidencias en `docs/evidencias/`. Los resultados dependen de la ejecución local. En Windows usa Chrome del sistema; definir `PLAYWRIGHT_CHROME_PATH` si está en otra ruta. En Linux instalar Chromium con `npx playwright install --with-deps chromium` y MariaDB con sus utilidades disponibles en `PATH`.
+
+### Comprobación completa de calidad
+
+```powershell
+npm run quality
+```
+
+Reúne estructura/sintaxis, pruebas backend con cobertura, recorridos de navegador y auditoría de dependencias de producción. Guarda un informe legible en `.reports/quality/latest.md`, métricas en `.reports/quality/latest.json` y registros fechados. Son archivos locales excluidos de Git. `npm run quality -- --skip-ui` genera una revisión **parcial**. Las bases de prueba son temporales y aisladas.
+
+La [revisión técnica y matriz de controles](docs/calidad/ESTADO_DEL_PROYECTO.md) explica calidad, arquitectura, normalización, interfaz, metodología, documentación y pendientes con referencias comprobables. Los porcentajes de controles y cobertura no representan el avance global del proyecto. GitHub Actions queda configurado en `.github/workflows/quality.yml` para repetir las comprobaciones; revisar su resultado cuando se publique el cambio.
 
 Las suites del backend se ejecutan secuencialmente para evitar interferencias entre instancias temporales de MariaDB en Windows; esto no cambia la concurrencia de la aplicación ni las pruebas de aceptación simultánea.
 

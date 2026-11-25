@@ -3,6 +3,7 @@ import { db, pool } from './db.js';
 import { inspectSchema } from './schema.js';
 import { expireDonations } from './business.js';
 import { config } from './config.js';
+import { logFailure } from './logging.js';
 
 try {
   const schema = await inspectSchema(db);
@@ -16,7 +17,7 @@ try {
   console.log(`Conexión a MySQL establecida correctamente (base ${config.database.name}, ${schema.tablasEncontradas} tablas verificadas).`);
   await expireDonations();
   const server = createApp().listen(config.port, config.host, () => console.log(`REAlimenta disponible en ${config.origin} (MySQL de XAMPP, America/Lima).`));
-  const timer = setInterval(() => expireDonations().catch(error => console.error('No se pudo actualizar vencimientos:', error.code || error.message)), 60000);
+  const timer = setInterval(() => expireDonations().catch(error => logFailure('donation_expiry_failed', error)), 60000);
   timer.unref();
   let closing = false;
   async function close() {
@@ -28,8 +29,8 @@ try {
   process.on('SIGINT', close);
   process.on('SIGTERM', close);
 } catch (error) {
-  // Registro técnico (código y mensaje del controlador); nunca se imprime la contraseña.
-  console.error('No se pudo iniciar REAlimenta: no hay conexión con MySQL.', `[${error.code || 'ERROR'}] ${error.message}`);
+  logFailure('application_start_failed', error);
+  console.error('No se pudo iniciar REAlimenta. Revise la conexión y la estructura MySQL.');
   console.error('Inicie MySQL desde el Panel de Control de XAMPP y revise DB_HOST, DB_PORT, DB_NAME, DB_USER y DB_PASSWORD en .env.');
   await pool.end().catch(() => {});
   process.exitCode = 1;

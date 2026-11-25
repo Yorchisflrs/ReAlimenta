@@ -22,7 +22,8 @@ export const coldChainDeclared = mensaje => typeof mensaje === 'string' && mensa
 
 // Código de verificación de los comprobantes: letra del tipo (D donación, S solicitud), número del registro y
 // 4 caracteres que salen del número y de su fecha de registro (SHA-256). Es corto para dictarlo o escribirlo
-// (Ej. D25-7KQ4), identifica el registro y no se puede inventar sin conocer su fecha exacta.
+// (Ej. D25-7KQ4). Es una referencia corta para consultar el registro con autorización,
+// no un secreto, una firma digital ni una prueba criptográfica de autenticidad del PDF.
 const CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTVWXYZ';
 export function verificationCode(type, id, created) {
   if (!id || !created) return null;
