@@ -9,7 +9,7 @@ const output = process.env.UI_EVIDENCE_DIR
 const run = `${process.env.REALIMENTA_UI_RUN_ID || Date.now().toString(36)}-nuevas`;
 const recoveryEmail = 'recovery.ui@realimenta.test';
 const recoveryPassword = 'RecuperadaUi2026!';
-const photoFile = fileURLToPath(new URL('../assets/images/alimentos/pan.jpg', import.meta.url));
+const photoFile = fileURLToPath(new URL('../frontend/assets/images/alimentos/pan.jpg', import.meta.url));
 const summary = { ejecucion: run, fecha_inicio: new Date().toISOString(), navegador: 'Chrome del sistema mediante Playwright', pruebas: [], registros_creados: [], errores_javascript: [], peticiones_simuladas: false };
 
 async function saveSummary() {

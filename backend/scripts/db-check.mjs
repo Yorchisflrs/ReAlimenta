@@ -1,6 +1,6 @@
-import { db, pool } from '../server/db.js';
-import { config } from '../server/config.js';
-import { inspectSchema, REQUIRED_SCHEMA } from '../server/schema.js';
+import { db, pool } from '../src/db.js';
+import { config } from '../src/config.js';
+import { inspectSchema, REQUIRED_SCHEMA } from '../src/schema.js';
 
 // Prueba de conexión y verificación de la estructura existente en modo solo lectura.
 // No crea, altera ni elimina tablas o registros, y nunca muestra la contraseña.

@@ -9,7 +9,7 @@ REAlimenta conserva su backend Node.js + Express y usa la base **existente** `re
 | Elemento | Detalle |
 | --- | --- |
 | Configuración | `.env` (fuera de Git; Apache lo bloquea con `.htaccess`): `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`. |
-| Controlador | `mysql2/promise` con pool de conexiones ([server/db.js](../server/db.js)). |
+| Controlador | `mysql2/promise` con pool de conexiones ([backend/src/db.js](../backend/src/db.js)). |
 | Consultas | Sentencias preparadas (`execute` con parámetros `?`); nunca se concatenan datos del usuario. |
 | Codificación | `utf8mb4_unicode_ci`, igual que las tablas. |
 | Sesión SQL | `time_zone = '-05:00'` (Lima), modo estricto (rechaza textos truncados o valores de `enum` inválidos) y `READ COMMITTED`. |
@@ -39,7 +39,7 @@ Si la conexión falla, el servidor registra el código técnico en su consola (p
 
 ## Mapeo entre el formulario y las tablas
 
-La interfaz conserva sus nombres de campo; [server/mappers.js](../server/mappers.js) los traduce.
+La interfaz conserva sus nombres de campo; [backend/src/mappers.js](../backend/src/mappers.js) los traduce.
 
 ### donaciones
 
@@ -128,7 +128,7 @@ Confirmar la recepción cambia la donación a `finalizada`. La aplicación nunca
 
 ## Apache (XAMPP)
 
-Como el proyecto está dentro de `htdocs`, el `.htaccess` de la raíz bloquea `.env`, carpetas ocultas, `server/`, `db/`, `scripts/`, `tests/`, `node_modules/`, `uploads/` y los `package*.json`, y redirige las páginas HTML a `http://127.0.0.1:3000`. CSS, JavaScript e imágenes públicas siguen accesibles.
+Como el proyecto está dentro de `htdocs`, el `.htaccess` de la raíz bloquea `.env`, carpetas ocultas, `backend/src/`, `backend/db/`, `scripts/`, `tests/`, `node_modules/`, `uploads/` y los `package*.json`, y redirige las páginas HTML a `http://127.0.0.1:3000`. CSS, JavaScript e imágenes públicas siguen accesibles.
 
 ## Pruebas
 

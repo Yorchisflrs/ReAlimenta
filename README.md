@@ -4,6 +4,8 @@ MVP académico del curso **Taller de Desarrollo de Software**, orientado inicial
 
 La versión incorpora Express, **MySQL/MariaDB de XAMPP** (base existente `realimenta`), autenticación por roles, donaciones con fotografías reales, solicitudes con asignación transaccional, seguimiento con cadena de custodia manual, recepción e incidencias. Hay mapas Leaflet, rutas reales de OSRM y comparación explícita de escenarios de tráfico. Las pruebas usan una copia aislada de la estructura MySQL. La información alimentaria es declarada: el semáforo es logístico y temporal, no certifica inocuidad.
 
+La separación frontend/backend y los pasos de despliegue se describen en [Preparación para Railway](docs/Despliegue_Railway.md).
+
 ## Inicio rápido en Windows con XAMPP
 
 Requisitos: XAMPP con MySQL/MariaDB iniciado, la base `realimenta` creada en phpMyAdmin, Node.js 24 o superior con npm e internet para los servicios cartográficos.
@@ -22,7 +24,7 @@ Abrir **http://127.0.0.1:3000**. La aplicación la sirve Node, no Apache: si se 
 
 **Base existente:** primero respalda la base y luego ejecuta `npm run db:migrate` para revisar; después usa `npm run db:migrate -- --apply`. La migración añade únicamente las tablas y columnas que faltan y puede repetirse. Las sentencias de estructura de MySQL no son transaccionales: conserva el respaldo hasta verificar el resultado.
 
-**Base nueva:** el archivo [db/realimenta_completa.sql](db/realimenta_completa.sql) incluye sentencias `DROP TABLE`; úsalo solo en una base nueva y nunca lo importes sobre datos que quieras conservar. Después ejecuta la migración anterior para agregar las mejoras recientes. `npm run db:seed` agrega cuentas demo de forma explícita.
+**Base nueva sin datos:** `npm run db:init` revisa si está vacía y `npm run db:init -- --apply` crea las 17 tablas desde [backend/db/schema.sql](backend/db/schema.sql). No crea cuentas ni donaciones. Para conservar los accesos existentes, migrar un respaldo de la base actual. El archivo histórico `backend/db/realimenta_completa.sql` contiene `DROP TABLE`; no importarlo sobre información existente. `npm run db:seed` se reserva para demostraciones locales.
 
 Detalles del mapeo de columnas, fotografías, sesiones y decisiones de diseño: [Configuración MySQL](docs/Configuracion_MySQL.md).
 
@@ -67,7 +69,7 @@ Contraseña pública y exclusiva de prueba para las cuatro cuentas: **`Realiment
 | `organizacion2@realimenta.test` | Segunda organización para comparar/concurrencia |
 | `admin@realimenta.test` | Administrador |
 
-Son perfiles de semilla previamente verificados e identificados como demostración por el dominio reservado `.test`; no representan una verificación administrativa real. Sus ubicaciones son puntos públicos de Puno. `db:seed` es idempotente: si un correo ya existe, no lo modifica (`node scripts/seed.mjs --restablecer-demo` restaura la contraseña pública de las cuentas demo). El registro público crea usuarios con estado `pendiente` y perfil por verificar: pueden iniciar sesión, pero publicar o solicitar requiere que el administrador verifique la cuenta en **Cuentas y verificación**. No desplegar estas cuentas con su contraseña conocida.
+Son perfiles de semilla previamente verificados e identificados como demostración por el dominio reservado `.test`; no representan una verificación administrativa real. Sus ubicaciones son puntos públicos de Puno. `db:seed` es idempotente: si un correo ya existe, no lo modifica (`node backend/scripts/seed.mjs --restablecer-demo` restaura la contraseña pública de las cuentas demo). El registro público crea usuarios con estado `pendiente` y perfil por verificar: pueden iniciar sesión, pero publicar o solicitar requiere que el administrador verifique la cuenta en **Cuentas y verificación**. No desplegar estas cuentas con su contraseña conocida.
 
 `npm run demo:preparar` agrega escenarios ficticios de catálogo y custodia, y `npm run demo:vigente` un caso con plazo corto; ambos escriben registros de demostración en la base configurada.
 
@@ -109,20 +111,25 @@ Las suites del backend se ejecutan secuencialmente para evitar interferencias en
 ## Estructura
 
 ```text
-index.html, login.html, registro.html        Páginas públicas
-donante.html, organizacion.html,
-administrador.html                         Paneles por rol
-css/, js/, assets/                         Frontend
-server/                                    Express, MySQL (db.js), auth, negocio, fotos, recojo, avisos, administración, verificación
-uploads/                                   Fotos y documentos de verificación (fuera de Git, bloqueados para Apache)
-scripts/                                   Prueba de conexión, semillas y escenarios demo
-tests/                                     API y recorridos en Chrome, ambos con MariaDB temporal
-db/migrations/                             Historial de la versión PostgreSQL (ya no se ejecuta)
-docs/                                      Documentación y evidencias
-.env                                       Configuración privada, fuera de Git
+index.html                    Portada en la raíz
+frontend/pages/               Login, registro, recuperación y paneles por rol
+frontend/css/                 Estilos
+frontend/js/                  Comportamiento de la interfaz
+frontend/assets/              Imágenes y recursos visuales
+backend/src/                  Express, autenticación, API, MySQL y archivos privados
+backend/scripts/              Inicialización, migraciones y utilidades
+backend/db/                   SQL actual e historial de migraciones
+uploads/                      Fotos y documentos privados locales, fuera de Git
+tests/                        Pruebas existentes con las rutas actualizadas
+docs/                         Documentación y evidencias
+Dockerfile, railway.json       Preparación del servicio web para Railway
+railway.env.example           Referencia de variables sin credenciales
+.env                          Configuración local privada, fuera de Git
 ```
 
-El servidor publica HTML/carpetas explícitos, no la raíz del proyecto ni `.env`, la estructura SQL o código backend. Los paneles autorizan por rol en servidor. Los documentos iniciales se conservan como antecedentes y pueden describir alcance futuro.
+Las carpetas se separan en disco y se conserva un único servicio web: las direcciones `/login.html`, `/donante.html`, `/organizacion.html`, `/administrador.html`, `/css/`, `/js/` y `/assets/` siguen funcionando igual. Express sirve cada panel después de comprobar la sesión y su rol. No se expone directamente `frontend/pages/` ni `backend/`.
+
+`npm run check:structure` comprueba sintaxis, imports y enlaces sin conectar a MySQL. Las pruebas funcionales previstas para antes del despliegue se realizarán en la siguiente etapa.
 
 ## Alcance y pendientes
 

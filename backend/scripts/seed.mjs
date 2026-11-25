@@ -1,6 +1,6 @@
-import { pool, transaction, audit } from '../server/db.js';
-import { hashPassword, isDemoEmail } from '../server/auth.js';
-import { composeAddress } from '../server/mappers.js';
+import { pool, transaction, audit } from '../src/db.js';
+import { hashPassword, isDemoEmail } from '../src/auth.js';
+import { composeAddress } from '../src/mappers.js';
 
 // Inserta cuentas y donaciones de demostración. Es idempotente y nunca sobrescribe registros existentes:
 // si un correo ya existe, se conserva tal como está (use --restablecer-demo para volver a la contraseña pública).

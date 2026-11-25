@@ -9,7 +9,7 @@ const outputDirectory = process.env.UI_EVIDENCE_DIR
   ? pathToFileURL(`${path.resolve(process.env.UI_EVIDENCE_DIR)}${path.sep}`)
   : new URL('../docs/evidencias/', import.meta.url);
 const screenshotPath = name => fileURLToPath(new URL(name, outputDirectory));
-const photoFile = fileURLToPath(new URL('../assets/images/alimentos/pan.jpg', import.meta.url));
+const photoFile = fileURLToPath(new URL('../frontend/assets/images/alimentos/pan.jpg', import.meta.url));
 const runId = process.env.REALIMENTA_UI_RUN_ID || Date.now().toString(36);
 const evidence = { fecha_inicio: new Date().toISOString(), ejecucion: runId, navegador: 'Google Chrome del sistema / Playwright', pruebas: [], registros_creados: [], errores_javascript: [], errores_consola: [] };
 

@@ -8,9 +8,9 @@ Implementación local en `C:\xampp\htdocs\proyecto`, con MySQL/MariaDB de XAMPP.
 
 Se utilizó el generador de imágenes integrado (no la API/CLI). Se conservan los originales anteriores; la interfaz usa estos tres archivos nuevos:
 
-- [Entrega comunitaria con productos locales](../assets/images/fondos/entrega-productos-locales-v2.png): edición de la portada original; conserva a la misma señora, su ropa, postura, manos, caja y paisaje. Solo cambia el contenido por pan artesanal, papa, oca, yuca y queso.
-- [Pan artesanal y queso](../assets/images/fondos/pan-queso-local-v2.png): imagen nueva para publicaciones y catálogo.
-- [Cosecha andina](../assets/images/fondos/cosecha-andina-v2.png): imagen nueva de papa, oca y yuca para seguimiento, detalle y perfiles.
+- [Entrega comunitaria con productos locales](../frontend/assets/images/fondos/entrega-productos-locales-v2.png): edición de la portada original; conserva a la misma señora, su ropa, postura, manos, caja y paisaje. Solo cambia el contenido por pan artesanal, papa, oca, yuca y queso.
+- [Pan artesanal y queso](../frontend/assets/images/fondos/pan-queso-local-v2.png): imagen nueva para publicaciones y catálogo.
+- [Cosecha andina](../frontend/assets/images/fondos/cosecha-andina-v2.png): imagen nueva de papa, oca y yuca para seguimiento, detalle y perfiles.
 
 Son recursos ilustrativos generados, no fotografías que acrediten un lote real. Las fotos que sube un donante conservan prioridad en sus tarjetas, detalle y seguimiento. Las imágenes anteriores con marca de agua no se alteraron ni se siguen usando como fondo de las vistas.
 

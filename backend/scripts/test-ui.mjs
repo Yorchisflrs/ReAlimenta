@@ -4,7 +4,7 @@
 import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import net from 'node:net';
-import { startSandbox } from '../tests/helpers/mysql-sandbox.mjs';
+import { startSandbox } from '../../tests/helpers/mysql-sandbox.mjs';
 
 const freePort = () => new Promise(resolve => { const probe = net.createServer(); probe.listen(0, '127.0.0.1', () => { const { port } = probe.address(); probe.close(() => resolve(port)); }); });
 const port = await freePort();
@@ -14,11 +14,11 @@ process.env.PORT = String(port);
 const sandbox = await startSandbox();
 let server, pool, code = 1;
 try {
-  await promisify(execFile)(process.execPath, ['scripts/seed.mjs'], { env: { ...process.env } });
+  await promisify(execFile)(process.execPath, ['backend/scripts/seed.mjs'], { env: { ...process.env } });
   // Cuenta aislada para la prueba de recuperación de contraseña.
-  await promisify(execFile)(process.execPath, ['scripts/prepare-recovery-demo.mjs'], { env: { ...process.env } });
-  const { createApp } = await import('../server/app.js');
-  ({ pool } = await import('../server/db.js'));
+  await promisify(execFile)(process.execPath, ['backend/scripts/prepare-recovery-demo.mjs'], { env: { ...process.env } });
+  const { createApp } = await import('../src/app.js');
+  ({ pool } = await import('../src/db.js'));
   server = createApp().listen(port, '127.0.0.1');
   await new Promise(resolve => server.once('listening', resolve));
   console.log(`Aplicación de prueba en ${origin} (base temporal).`);

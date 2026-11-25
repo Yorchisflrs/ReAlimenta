@@ -35,11 +35,11 @@ const currentHash = async user => (await one('SELECT password_hash FROM usuarios
 before(async () => {
   sandbox = await startSandbox();
   process.env.NODE_ENV = 'test';
-  ({ db, pool } = await import('../server/db.js'));
-  const auth = await import('../server/auth.js');
+  ({ db, pool } = await import('../backend/src/db.js'));
+  const auth = await import('../backend/src/auth.js');
   ({ hashPassword, verifyPassword } = auth);
-  recovery = await import('../server/recovery.js');
-  const { errorHandler } = await import('../server/errors.js');
+  recovery = await import('../backend/src/recovery.js');
+  const { errorHandler } = await import('../backend/src/errors.js');
   initialHash = await hashPassword(oldPassword);
   const app = express();
   app.use(express.json());

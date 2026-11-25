@@ -89,7 +89,7 @@ Permitir al donante habilitado publicar excedentes con condiciones declaradas, c
 | Edición parcial | `PATCH /api/donaciones/:id` |
 | Cancelación | `POST /api/donaciones/:id/cancelar` |
 
-Tablas: `donacion`, `donante`, `usuario`, `solicitud`, `auditoria`, `sesion` y `evaluacion_ruta`. La [migración](../db/migrations/001_initial.sql) define PK/FK, comprobaciones de cantidad/fechas/coordenadas e índices de catálogo/propietario.
+Tablas: `donacion`, `donante`, `usuario`, `solicitud`, `auditoria`, `sesion` y `evaluacion_ruta`. La [migración](../backend/db/migrations/001_initial.sql) define PK/FK, comprobaciones de cantidad/fechas/coordenadas e índices de catálogo/propietario.
 
 ### 3.7 Validaciones
 

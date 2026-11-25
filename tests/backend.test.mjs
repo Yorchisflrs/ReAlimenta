@@ -54,9 +54,9 @@ async function accepted() {
 
 before(async () => {
   sandbox = await startSandbox();
-  await execute(process.execPath, ['scripts/seed.mjs'], { env: { ...process.env } });
-  ({ createApp } = await import('../server/app.js'));
-  ({ db, pool } = await import('../server/db.js'));
+  await execute(process.execPath, ['backend/scripts/seed.mjs'], { env: { ...process.env } });
+  ({ createApp } = await import('../backend/src/app.js'));
+  ({ db, pool } = await import('../backend/src/db.js'));
   await listen();
   for (const name of ['donante', 'organizacion', 'organizacion2', 'admin']) accounts[name] = await login(name);
 });
@@ -436,7 +436,7 @@ test('Persistencia de donaciones y sesiones después de detener y reiniciar un p
   await new Promise(resolve => portProbe.close(resolve));
   const origin = `http://127.0.0.1:${port}`;
   async function startProcess() {
-    const child = spawn(process.execPath, ['server/index.js'], { env: { ...process.env, HOST: '127.0.0.1', PORT: String(port), APP_ORIGIN: origin }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    const child = spawn(process.execPath, ['backend/src/index.js'], { env: { ...process.env, HOST: '127.0.0.1', PORT: String(port), APP_ORIGIN: origin }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     let output = '';
     await new Promise((resolve, reject) => {
       const timer = setTimeout(() => { child.kill(); reject(new Error('El backend de prueba no inició en 15 segundos.')); }, 15000);

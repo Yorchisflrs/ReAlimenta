@@ -8,16 +8,18 @@
     "node": ">=24"
   },
   "scripts": {
-    "start": "node server/index.js",
-    "dev": "node --watch server/index.js",
-    "db:check": "node scripts/db-check.mjs",
-    "db:migrate": "node scripts/migrate.mjs",
-    "db:seed": "node scripts/seed.mjs",
-    "demo:preparar": "node scripts/prepare-presentation.mjs",
-    "demo:vigente": "node scripts/prepare-live-example.mjs",
-    "demo:catalogo": "node scripts/demo-catalogo.mjs",
+    "start": "node backend/src/index.js",
+    "dev": "node --watch backend/src/index.js",
+    "db:check": "node backend/scripts/db-check.mjs",
+    "db:migrate": "node backend/scripts/migrate.mjs",
+    "db:seed": "node backend/scripts/seed.mjs",
+    "demo:preparar": "node backend/scripts/prepare-presentation.mjs",
+    "demo:vigente": "node backend/scripts/prepare-live-example.mjs",
+    "demo:catalogo": "node backend/scripts/demo-catalogo.mjs",
     "test": "node --test --test-concurrency=1 tests/*.test.*",
-    "test:ui": "node scripts/test-ui.mjs"
+    "test:ui": "node backend/scripts/test-ui.mjs",
+    "db:init": "node backend/scripts/db-init.mjs",
+    "check:structure": "node backend/scripts/check-structure.mjs"
   },
   "dependencies": {
     "dotenv": "^17.2.3",

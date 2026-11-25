@@ -1,7 +1,7 @@
-import { db, pool, transaction, audit } from '../server/db.js';
-import { userFromRow } from '../server/auth.js';
-import { createTracking } from '../server/custody.js';
-import { COLD_CHAIN_MESSAGE } from '../server/mappers.js';
+import { db, pool, transaction, audit } from '../src/db.js';
+import { userFromRow } from '../src/auth.js';
+import { createTracking } from '../src/custody.js';
+import { COLD_CHAIN_MESSAGE } from '../src/mappers.js';
 
 // Un nuevo escenario vigente, sin cambiar fechas ni hitos de lotes anteriores.
 try {

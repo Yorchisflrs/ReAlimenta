@@ -28,8 +28,8 @@ before(async () => {
     });
   }).listen(0,'127.0.0.1'); await new Promise(r=>smtp.once('listening',r));
   Object.assign(process.env,{SMTP_HOST:'127.0.0.1',SMTP_PORT:String(smtp.address().port),SMTP_SECURE:'false',SMTP_REQUIRE_TLS:'false',SMTP_FROM:'demo@localhost.test',SMTP_USER:'',SMTP_PASSWORD:''});
-  ({db,pool}=await import('../server/db.js')); ({hashPassword}=await import('../server/auth.js'));
-  const {recoveryRouter}=await import('../server/recovery.js'), {errorHandler}=await import('../server/errors.js');
+  ({db,pool}=await import('../backend/src/db.js')); ({hashPassword}=await import('../backend/src/auth.js'));
+  const {recoveryRouter}=await import('../backend/src/recovery.js'), {errorHandler}=await import('../backend/src/errors.js');
   app=express();app.use(express.json());app.use('/api/auth',recoveryRouter);app.use(errorHandler);
   app=app.listen(0,'127.0.0.1');await new Promise(r=>app.once('listening',r));base=`http://127.0.0.1:${app.address().port}`;
 });

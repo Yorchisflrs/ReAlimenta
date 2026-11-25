@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 
-const photo=fileURLToPath(new URL('../assets/images/alimentos/pan.jpg',import.meta.url));
+const photo=fileURLToPath(new URL('../frontend/assets/images/alimentos/pan.jpg',import.meta.url));
 const limaInput=minutes=>new Date(Date.now()+minutes*60000-5*3600000).toISOString().slice(0,16);
 async function login(page, role) {
   await page.goto('/login.html');await page.locator(`[data-demo-account="${role}"]`).click();

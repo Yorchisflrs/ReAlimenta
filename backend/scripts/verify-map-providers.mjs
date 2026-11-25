@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { geocode } from '../server/logistics.js';
+import { geocode } from '../src/logistics.js';
 
 // Comprueba la búsqueda de direcciones (Nominatim). El sistema ya no calcula rutas.
 const evidence = { fecha: new Date().toISOString(), consultas: [] };

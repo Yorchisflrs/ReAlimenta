@@ -1,7 +1,6 @@
 import express from 'express';
 import helmet from 'helmet';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { db, pool } from './db.js';
 import { config } from './config.js';
 import { inspectSchema } from './schema.js';
@@ -18,11 +17,13 @@ import { adminRouter } from './admin.js';
 import { verificationRouter, documentMediaRouter } from './verification.js';
 import { ensureCatalogs, activeValues } from './catalogs.js';
 
-const root = fileURLToPath(new URL('../', import.meta.url));
+const root = config.root;
 export { pool };
 export function createApp() {
   const app = express();
   app.disable('x-powered-by');
+  // Railway termina HTTPS y reenvía la petición a Express a través de su proxy.
+  if (config.production) app.set('trust proxy', 1);
   app.use(helmet({
     referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
     contentSecurityPolicy: {
@@ -93,14 +94,15 @@ export function createApp() {
       res.set('Cache-Control', 'no-store');
       if (!req.user) return res.redirect('/login.html');
       if (req.user.rol !== role) return res.status(403).type('html').send('<!doctype html><html lang="es"><meta charset="utf-8"><title>Acceso restringido</title><h1>Acceso restringido</h1><p>Su rol no puede consultar este panel.</p><a href="/">Volver al inicio</a></html>');
-      res.sendFile(path.join(root, name));
+      res.sendFile(path.join(config.pagesDir, name));
     });
   }
   app.get('/', (req, res) => res.sendFile(path.join(root, 'index.html')));
-  for (const name of ['index.html', 'login.html', 'registro.html','recuperar.html']) app.get(`/${name}`, (req, res) => res.sendFile(path.join(root, name)));
-  // Catálogo de provincias/distritos y patrones de validación, generado desde server/puno.js.
+  app.get('/index.html', (req, res) => res.sendFile(path.join(root, 'index.html')));
+  for (const name of ['login.html', 'registro.html','recuperar.html']) app.get(`/${name}`, (req, res) => res.sendFile(path.join(config.pagesDir, name)));
+  // Catálogo de provincias/distritos y patrones de validación, generado por el backend.
   app.get('/js/puno.js', (req, res) => res.set('Cache-Control', 'no-cache').type('application/javascript').send(browserScript({ TIPOS_ORGANIZACION: activeValues('tipo_organizacion'), TIPOS_ALIMENTO: activeValues('tipo_alimento') })));
-  for (const directory of ['assets', 'css', 'js']) app.use(`/${directory}`, express.static(path.join(root, directory), { dotfiles: 'deny', index: false }));
+  for (const directory of ['assets', 'css', 'js']) app.use(`/${directory}`, express.static(path.join(config.frontendDir, directory), { dotfiles: 'deny', index: false }));
   app.use('/vendor/leaflet', express.static(path.join(root, 'node_modules/leaflet/dist'), { dotfiles: 'deny', index: false }));
   // Generación del comprobante PDF en el navegador (la CSP solo admite scripts propios).
   app.get('/vendor/jspdf/jspdf.umd.min.js', (req, res) => res.sendFile(path.join(root, 'node_modules/jspdf/dist/jspdf.umd.min.js')));

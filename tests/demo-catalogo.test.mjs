@@ -8,9 +8,9 @@ const execute=promisify(execFile);
 test('Catálogo de demostración solo agrega ejemplos identificados y es repetible',async()=>{
   const sandbox=await startSandbox();const conn=await sandbox.connect();
   try {
-    await execute(process.execPath,['scripts/seed.mjs'],{env:{...process.env}});
+    await execute(process.execPath,['backend/scripts/seed.mjs'],{env:{...process.env}});
     const [before]=await conn.query('SELECT id_organizacion,direccion,latitud,longitud FROM organizaciones ORDER BY id_organizacion');
-    const run=()=>execute(process.execPath,['scripts/demo-catalogo.mjs','--apply'],{env:{...process.env}});
+    const run=()=>execute(process.execPath,['backend/scripts/demo-catalogo.mjs','--apply'],{env:{...process.env}});
     await run();await run();
     const [after]=await conn.query('SELECT id_organizacion,direccion,latitud,longitud FROM organizaciones ORDER BY id_organizacion');
     assert.deepEqual(after,before);

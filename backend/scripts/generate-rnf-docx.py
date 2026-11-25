@@ -8,7 +8,7 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / 'docs/Requerimientos_No_Funcionales_REAlimenta.md'
 TARGET = SOURCE.with_suffix('.docx')
 doc = Document()

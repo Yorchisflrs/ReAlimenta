@@ -85,9 +85,10 @@ Cada cambio queda en la auditoría y se avisa a las personas afectadas.
 
 | Script | Cuándo |
 | --- | --- |
-| `db/realimenta_completa.sql` | Solo para base nueva: contiene `DROP TABLE`. Ejecutar luego `npm run db:migrate -- --apply`. |
-| `db/actualizar_modulos_definitivos.sql` | Base existente: estado "en revisión" y tabla `catalogos`. |
-| `db/actualizar_verificacion.sql` | Base existente, después del anterior: expediente de verificación (`codigo_registro`, `subsanacion_habilitada`, `verificaciones`, `verificacion_documentos`). |
+| `npm run db:init -- --apply` | Solo para base vacía: crea la estructura actual sin cuentas ni datos demo. |
+| `backend/db/realimenta_completa.sql` | Solo para base nueva: contiene `DROP TABLE`. Ejecutar luego `npm run db:migrate -- --apply`. |
+| `backend/db/actualizar_modulos_definitivos.sql` | Base existente: estado "en revisión" y tabla `catalogos`. |
+| `backend/db/actualizar_verificacion.sql` | Base existente, después del anterior: expediente de verificación (`codigo_registro`, `subsanacion_habilitada`, `verificaciones`, `verificacion_documentos`). |
 
 El servidor no modifica la estructura automáticamente. Con respaldo previo, `npm run db:migrate -- --apply` agrega las tablas y columnas ausentes sin borrar datos; `npm run db:check` verifica el resultado.
 

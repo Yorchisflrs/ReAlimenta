@@ -20,10 +20,10 @@ before(async () => {
   }).listen(0,'127.0.0.1');
   await new Promise(resolve => provider.once('listening',resolve));
   process.env.OSRM_URL = `http://127.0.0.1:${provider.address().port}`;
-  await promisify(execFile)(process.execPath, ['scripts/seed.mjs'], {env:{...process.env}});
-  ({db,pool} = await import('../server/db.js'));
-  ({evaluateLogistics:evaluate,calculateRoute:calculate} = await import('../server/logistics.js'));
-  const {createApp} = await import('../server/app.js');
+  await promisify(execFile)(process.execPath, ['backend/scripts/seed.mjs'], {env:{...process.env}});
+  ({db,pool} = await import('../backend/src/db.js'));
+  ({evaluateLogistics:evaluate,calculateRoute:calculate} = await import('../backend/src/logistics.js'));
+  const {createApp} = await import('../backend/src/app.js');
   appServer=createApp().listen(0,'127.0.0.1'); await new Promise(resolve=>appServer.once('listening',resolve));
   base=`http://127.0.0.1:${appServer.address().port}`;
   for (const who of ['donante','organizacion','organizacion2','admin']) {

@@ -2,7 +2,7 @@
 param()
 
 $ErrorActionPreference = 'Stop'
-$projectRoot = Split-Path -Parent $PSScriptRoot
+$projectRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $localRoot = Join-Path $projectRoot '.local'
 $dataPath = Join-Path $localRoot 'pgdata'
 $pgCtl = Join-Path $localRoot 'postgres\package\native\bin\pg_ctl.exe'

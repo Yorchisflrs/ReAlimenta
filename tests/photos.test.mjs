@@ -54,9 +54,9 @@ const storedFiles = async () => (await readdir(sandbox.uploads).catch(() => []))
 
 before(async () => {
   sandbox = await startSandbox();
-  await execute(process.execPath, ['scripts/seed.mjs'], { env: { ...process.env } });
-  const { createApp } = await import('../server/app.js');
-  ({ db, pool } = await import('../server/db.js'));
+  await execute(process.execPath, ['backend/scripts/seed.mjs'], { env: { ...process.env } });
+  const { createApp } = await import('../backend/src/app.js');
+  ({ db, pool } = await import('../backend/src/db.js'));
   sourceHash = (await one("SELECT password_hash FROM usuarios WHERE correo = 'donante@realimenta.test'")).password_hash;
   png = await sharp({ create: { width: 500, height: 300, channels: 3, background: '#11845b' } }).png().toBuffer();
   server = createApp().listen(0, '127.0.0.1');
@@ -149,7 +149,7 @@ test('Fotografías: las tres fotos (frente, costado y cerca) se suben, registran
     ['plato-tradicional-andino.png', 'image/png']
   ];
   for (const [name, mime] of files) {
-    const buffer = await readFile(new URL(`../assets/images/fondos/${name}`, import.meta.url));
+    const buffer = await readFile(new URL(`../frontend/assets/images/fondos/${name}`, import.meta.url));
     const result = await upload(d.id_donacion, account, buffer, mime, { 'x-file-name': encodeURIComponent(name) });
     assert.equal(result.status, 201, `${name}: ${JSON.stringify(result.data)}`);
     const response = await media(result.data.data.url, account);

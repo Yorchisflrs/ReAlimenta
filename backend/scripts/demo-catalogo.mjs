@@ -1,7 +1,7 @@
 // Inserta solo ejemplos explícitamente ficticios. No actualiza ni elimina registros existentes.
 // Uso: npm run demo:catalogo -- --apply. Las fechas son escenarios, no recomendaciones sanitarias.
-import { db, pool, transaction, audit } from '../server/db.js';
-import { createTracking } from '../server/custody.js';
+import { db, pool, transaction, audit } from '../src/db.js';
+import { createTracking } from '../src/custody.js';
 
 const apply=process.argv.includes('--apply');
 const points={

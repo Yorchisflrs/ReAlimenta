@@ -1,9 +1,9 @@
 // Migración aditiva, repetible y explícita para instalaciones MySQL anteriores.
 // Antes de --apply se debe respaldar la base; el script nunca elimina registros ni tablas.
 import { readFile } from 'node:fs/promises';
-import { db, pool } from '../server/db.js';
-import { inspectSchema } from '../server/schema.js';
-import { CATALOG_TYPES } from '../server/catalogs.js';
+import { db, pool } from '../src/db.js';
+import { inspectSchema } from '../src/schema.js';
+import { CATALOG_TYPES } from '../src/catalogs.js';
 
 const apply = process.argv.includes('--apply');
 const expectedMissing = new Set(['catalogos', 'verificaciones', 'verificacion_documentos', 'recuperacion_contrasenas']);

@@ -1,6 +1,6 @@
-import { pool, transaction, audit } from '../server/db.js';
-import { hashPassword } from '../server/auth.js';
-import { composeAddress } from '../server/mappers.js';
+import { pool, transaction, audit } from '../src/db.js';
+import { hashPassword } from '../src/auth.js';
+import { composeAddress } from '../src/mappers.js';
 
 // Cuenta aislada para probar la recuperación en la interfaz; no modifica las cuentas demo principales.
 try {

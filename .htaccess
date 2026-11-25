@@ -12,8 +12,8 @@ Options -Indexes
   RewriteEngine On
   # Archivos y carpetas ocultos: .env, .git, .local, .venv, .htaccess...
   RewriteRule (^|/)\. - [F,L]
-  RewriteRule ^(server|db|scripts|tests|node_modules|uploads|tmp|test-results)(/|$) - [F,L,NC]
-  RewriteRule ^(package(-lock)?\.json|playwright\.config\.js)$ - [F,L,NC]
+  RewriteRule ^(backend|frontend|server|db|scripts|tests|docs|node_modules|uploads|tmp|test-results)(/|$) - [F,L,NC]
+  RewriteRule ^(package(-lock)?\.json|playwright\.config\.js|railway\.(json|env\.example)|Dockerfile)$ - [F,L,NC]
   # Las páginas funcionan desde Node, que atiende la API, las sesiones y las fotografías.
   # Si cambia PORT en .env, actualice también estas dos redirecciones.
   RewriteRule ^(index\.html)?$ http://127.0.0.1:3000/ [R=302,L]

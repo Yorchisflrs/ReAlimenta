@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { geocode } from '../server/logistics.js';
+import { geocode } from '../backend/src/logistics.js';
 
 test('Búsqueda de direcciones: un fallo del proveedor o una respuesta inválida no inventan ubicaciones', async () => {
   let mode = 'fail';

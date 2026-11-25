@@ -15,7 +15,7 @@ test('La migración agrega lo ausente, preserva datos y puede repetirse', async 
     await conn.query('ALTER TABLE donantes DROP COLUMN subsanacion_habilitada, MODIFY estado_verificacion enum(\'pendiente\',\'verificado\',\'rechazado\') DEFAULT \'pendiente\'');
     await conn.query('ALTER TABLE organizaciones DROP COLUMN codigo_registro, DROP COLUMN subsanacion_habilitada, MODIFY estado_verificacion enum(\'pendiente\',\'verificado\',\'rechazado\') DEFAULT \'pendiente\'');
     await conn.query("INSERT INTO usuarios (nombres, correo, password_hash, telefono, rol, estado) VALUES ('Persona prueba', 'migracion@example.test', 'hash', '951000000', 'donante', 'activo')");
-    const run = () => execute(process.execPath, ['scripts/migrate.mjs', '--apply'], { env: { ...process.env } });
+    const run = () => execute(process.execPath, ['backend/scripts/migrate.mjs', '--apply'], { env: { ...process.env } });
     await run(); await run();
     const [[{ total }]] = await conn.query("SELECT COUNT(*) AS total FROM usuarios WHERE correo = 'migracion@example.test'");
     assert.equal(total, 1);

@@ -1,8 +1,8 @@
 import { writeFile } from 'node:fs/promises';
-import { db, pool, transaction, audit } from '../server/db.js';
-import { hashPassword, userFromRow } from '../server/auth.js';
-import { createTracking, getTracking, registerMilestone, reportIncident } from '../server/custody.js';
-import { composeAddress, COLD_CHAIN_MESSAGE } from '../server/mappers.js';
+import { db, pool, transaction, audit } from '../src/db.js';
+import { hashPassword, userFromRow } from '../src/auth.js';
+import { createTracking, getTracking, registerMilestone, reportIncident } from '../src/custody.js';
+import { composeAddress, COLD_CHAIN_MESSAGE } from '../src/mappers.js';
 
 // Exclusivamente datos académicos, con ubicaciones públicas comprobadas en Nominatim.
 const points = {
@@ -115,7 +115,7 @@ try {
     }
     report.seguimientos.push({id:tracking.id,alimento:d.nombre_alimento,etapa:scenario.stages.at(-1)||'preparacion'});
   }
-  await writeFile(new URL('../docs/evidencias/presentacion-datos.json',import.meta.url),JSON.stringify(report,null,2));
+  await writeFile(new URL('../../docs/evidencias/presentacion-datos.json',import.meta.url),JSON.stringify(report,null,2));
   console.log(JSON.stringify({donaciones_agregadas:report.donaciones.length,seguimientos:report.seguimientos.length},null,2));
 }catch(error){console.error(error.code||'',error.message);process.exitCode=1;}
 finally{await pool.end();}
