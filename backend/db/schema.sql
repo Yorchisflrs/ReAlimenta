@@ -267,12 +267,14 @@ CREATE TABLE `usuarios` (
   `apellidos` varchar(150) DEFAULT NULL,
   `correo` varchar(150) NOT NULL,
   `password_hash` varchar(255) NOT NULL,
+  `google_sub` varchar(255) DEFAULT NULL,
   `telefono` varchar(20) DEFAULT NULL,
   `rol` enum('donante','organizacion','administrador') NOT NULL,
   `estado` enum('pendiente','activo','suspendido') DEFAULT 'pendiente',
   `fecha_registro` timestamp NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id_usuario`),
-  UNIQUE KEY `correo` (`correo`)
+  UNIQUE KEY `correo` (`correo`),
+  UNIQUE KEY `google_sub_unique` (`google_sub`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE `verificaciones` (

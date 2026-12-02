@@ -47,12 +47,12 @@ const sameText = (a, b) => typeof a === 'string' && typeof b === 'string' && a.l
 
 // Sesiones cerradas antes de vencer. Se conserva en memoria hasta su vencimiento natural.
 const revoked = new Map();
-function revoke(session) {
+export function revoke(session) {
   if (!session) return;
   revoked.set(session.n, session.e);
   if (revoked.size > 5000) { const now = Date.now(); for (const [nonce, until] of revoked) if (until <= now) revoked.delete(nonce); }
 }
-function issueSession(row) {
+export function issueSession(row) {
   const payload = { u: row.id_usuario, n: randomBytes(16).toString('hex'), e: Date.now() + config.sessionHours * 3600000, p: passwordFingerprint(row.password_hash) };
   const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
   return { token: `${body}.${mac(body).toString('base64url')}`, payload, csrfToken: csrfFor(payload.n) };
@@ -78,13 +78,13 @@ export async function userFromRow(row, client = db) {
   const user = {
     id_usuario: row.id_usuario, nombre: fullName(row), nombres: row.nombres, apellidos: row.apellidos || '',
     correo: row.correo, telefono: row.telefono || '', rol: row.rol, estado: row.estado,
-    es_demostracion: isDemoEmail(row.correo), fecha_registro: row.fecha_registro, perfil: null
+    es_demostracion: isDemoEmail(row.correo), google_connected: Boolean(row.google_sub), fecha_registro: row.fecha_registro, perfil: null
   };
   if (row.rol === 'donante') user.perfil = donorProfile((await client.query('SELECT * FROM donantes WHERE id_usuario = ?', [row.id_usuario])).rows[0]);
   else if (row.rol === 'organizacion') user.perfil = organizationProfile((await client.query('SELECT * FROM organizaciones WHERE id_usuario = ?', [row.id_usuario])).rows[0]);
   return user;
 }
-export const publicUser = user => ({ id_usuario: user.id_usuario, nombre: user.nombre, correo: user.correo, telefono: user.telefono, rol: user.rol, estado: user.estado });
+export const publicUser = user => ({ id_usuario: user.id_usuario, nombre: user.nombre, correo: user.correo, telefono: user.telefono, rol: user.rol, estado: user.estado, google_connected: user.google_connected });
 
 export async function loadSession(req, res, next) {
   const session = readSession(sessionCookie(req));

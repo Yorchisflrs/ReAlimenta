@@ -16,7 +16,7 @@ try {
   }
   console.log(`Conexión a MySQL establecida correctamente (base ${config.database.name}, ${schema.tablasEncontradas} tablas verificadas).`);
   await expireDonations();
-  const server = createApp().listen(config.port, config.host, () => console.log(`REAlimenta disponible en ${config.origin} (MySQL de XAMPP, America/Lima).`));
+  const server = createApp().listen(config.port, config.host, () => console.log(`REAlimenta disponible en ${config.origin} (MySQL/MariaDB, America/Lima).`));
   const timer = setInterval(() => expireDonations().catch(error => logFailure('donation_expiry_failed', error)), 60000);
   timer.unref();
   let closing = false;
@@ -31,7 +31,7 @@ try {
 } catch (error) {
   logFailure('application_start_failed', error);
   console.error('No se pudo iniciar REAlimenta. Revise la conexión y la estructura MySQL.');
-  console.error('Inicie MySQL desde el Panel de Control de XAMPP y revise DB_HOST, DB_PORT, DB_NAME, DB_USER y DB_PASSWORD en .env.');
+  console.error('Revise el servicio MySQL y DB_HOST, DB_PORT, DB_NAME, DB_USER y DB_PASSWORD en las variables del entorno.');
   await pool.end().catch(() => {});
   process.exitCode = 1;
 }

@@ -64,7 +64,7 @@ async function install(datadir, port) {
   }
 }
 
-export async function startSandbox() {
+export async function startSandbox({ empty = false } = {}) {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'realimenta-mysql-'));
   const datadir = path.join(dir, 'data');
   let child, admin;
@@ -86,7 +86,7 @@ export async function startSandbox() {
       if (!admin) throw new Error('No se pudo iniciar la instancia MariaDB temporal de pruebas.');
       return free;
     });
-    return await prepare(dir, datadir, port, child, admin);
+    return await prepare(dir, datadir, port, child, admin, empty);
   } catch (error) {
     await admin?.end().catch(() => {});
     child?.kill();
@@ -96,13 +96,13 @@ export async function startSandbox() {
   }
 }
 
-async function prepare(dir, datadir, port, child, admin) {
+async function prepare(dir, datadir, port, child, admin, empty) {
   // Comprobación defensiva: la conexión debe apuntar a la carpeta temporal recién creada.
   const [[{ datadir: actual }]] = await admin.query('SELECT @@datadir AS datadir');
   if (path.resolve(actual).toLowerCase() !== path.resolve(datadir).toLowerCase()) { await admin.end(); child.kill(); throw new Error('La instancia de prueba no es la carpeta temporal esperada.'); }
   await admin.query(`CREATE DATABASE ${SANDBOX_DATABASE} CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`);
   await admin.query(`USE ${SANDBOX_DATABASE}`);
-  await admin.query(await readFile(structure, 'utf8'));
+  if (!empty) await admin.query(await readFile(structure, 'utf8'));
   await admin.end();
   const uploads = path.join(dir, 'uploads');
   Object.assign(process.env, {

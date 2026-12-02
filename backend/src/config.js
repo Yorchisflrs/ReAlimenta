@@ -20,6 +20,10 @@ export const config = {
   production,
   sessionHours: Math.min(24 * 7, Math.max(1, Number(process.env.SESSION_HOURS) || 8)),
   sessionSecret: process.env.SESSION_SECRET || '',
+  google: {
+    clientId: (process.env.GOOGLE_CLIENT_ID || '').trim(),
+    clientSecret: (process.env.GOOGLE_CLIENT_SECRET || '').trim()
+  },
   database: {
     host: process.env.DB_HOST || process.env.MYSQLHOST || '127.0.0.1',
     port: Number(process.env.DB_PORT || process.env.MYSQLPORT || 3306),

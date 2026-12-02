@@ -4,7 +4,9 @@ MVP académico del curso **Taller de Desarrollo de Software**, orientado inicial
 
 La versión incorpora Express, **MySQL/MariaDB de XAMPP** (base existente `realimenta`), autenticación por roles, donaciones con fotografías reales, solicitudes con asignación transaccional, seguimiento con cadena de custodia manual, recepción e incidencias. Hay mapas Leaflet, rutas reales de OSRM y comparación explícita de escenarios de tráfico. Las pruebas usan una copia aislada de la estructura MySQL. La información alimentaria es declarada: el semáforo es logístico y temporal, no certifica inocuidad.
 
-La separación frontend/backend y los pasos de despliegue se describen en [Preparación para Railway](docs/Despliegue_Railway.md).
+La separación frontend/backend y los pasos de despliegue se describen en [Preparación para Railway](docs/Despliegue_Railway.md). El contenedor puede inicializar una base MySQL completamente vacía al arrancar; si ya hay tablas, solo verifica su estructura. Para una base existente que requiera cambios, primero se hace un respaldo y después una migración explícita.
+
+El acceso opcional con Google usa OAuth 2.0/OpenID Connect. Requiere crear un cliente web en Google Cloud y configurar `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET` fuera de Git; instrucciones y URI local en [Inicio de sesión con Google](docs/Inicio_sesion_Google.md).
 
 ## Inicio rápido en Windows con XAMPP
 

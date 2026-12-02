@@ -6,7 +6,7 @@ ENV NODE_ENV=production \
     UPLOADS_DIR=/app/uploads/donaciones
 
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev && npm cache clean --force
+RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 
 COPY index.html ./index.html
 COPY frontend ./frontend
@@ -15,4 +15,6 @@ RUN mkdir -p uploads/donaciones uploads/locales uploads/verificaciones
 
 # Railway proporciona PORT en ejecución. El volumen se monta en /app/uploads.
 EXPOSE 3000
-CMD ["node", "backend/src/index.js"]
+# Railway puede crear primero una base vacía; el arranque la prepara antes del healthcheck.
+# En una base con tablas solo comprueba la estructura: nunca migra ni borra datos.
+CMD ["sh", "-c", "node backend/scripts/db-prepare.mjs && exec node backend/src/index.js"]

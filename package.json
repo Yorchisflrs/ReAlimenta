@@ -11,6 +11,7 @@
     "start": "node backend/src/index.js",
     "dev": "node --watch backend/src/index.js",
     "db:check": "node backend/scripts/db-check.mjs",
+    "db:prepare": "node backend/scripts/db-prepare.mjs",
     "db:migrate": "node backend/scripts/migrate.mjs",
     "db:seed": "node backend/scripts/seed.mjs",
     "demo:preparar": "node backend/scripts/prepare-presentation.mjs",
@@ -25,6 +26,7 @@
   "dependencies": {
     "dotenv": "^17.2.3",
     "express": "^5.1.0",
+    "google-auth-library": "^11.3.4",
     "helmet": "^8.1.0",
     "jspdf": "^4.2.1",
     "leaflet": "^1.9.4",

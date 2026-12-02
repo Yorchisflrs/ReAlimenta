@@ -45,6 +45,9 @@ try {
       console.log(`${table}: ${row.total} registros antes de migrar`);
     }
     const seedCatalogs = before.tablasFaltantes.includes('catalogos');
+    await addColumn('usuarios', 'google_sub', 'varchar(255) DEFAULT NULL');
+    const googleIndex = (await db.query("SELECT 1 FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'usuarios' AND INDEX_NAME = 'google_sub_unique' LIMIT 1")).rowCount;
+    if (!googleIndex) { await db.query('ALTER TABLE usuarios ADD UNIQUE KEY google_sub_unique (google_sub)'); console.log('Agregado índice único usuarios.google_sub'); }
     await addReview('donantes'); await addReview('organizaciones');
     await addColumn('donantes', 'subsanacion_habilitada', 'tinyint(1) NOT NULL DEFAULT 0');
     await addColumn('organizaciones', 'codigo_registro', 'varchar(50) DEFAULT NULL');

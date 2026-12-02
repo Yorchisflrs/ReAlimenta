@@ -5,6 +5,7 @@ import { db, pool } from './db.js';
 import { config } from './config.js';
 import { inspectSchema } from './schema.js';
 import { authRouter, loadSession, checkOrigin, csrf, requireAuth, requireRole } from './auth.js';
+import { createGoogleRouter } from './google-auth.js';
 import { businessRouter, getStats } from './business.js';
 import { errorHandler } from './errors.js';
 import { createLogisticsRouter } from './logistics.js';
@@ -77,6 +78,7 @@ export function createApp() {
   app.get('/api/public/stats', async (req, res) => res.json({ data: await getStats() }));
   app.use('/api', loadSession, csrf);
   app.use('/api/auth', authRouter);
+  app.use('/api/auth/google', createGoogleRouter());
   app.use('/api/auth', recoveryRouter);
   app.use('/api', createLogisticsRouter());
   app.use('/api', notificationRouter);
