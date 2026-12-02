@@ -153,6 +153,7 @@ const passwordInput = passwordRule;
 const DUMMY_HASH = 'scrypt$16384$8$1$fb532b197b88147b5c4ab329a711f814$' + '00'.repeat(64);
 
 export const authRouter = Router();
+authRouter.get('/options', (req, res) => res.json({ data: { demo_accounts: !config.production } }));
 authRouter.get('/me', requireAuth, (req, res) => res.json({ user: req.user, csrfToken: req.csrfToken }));
 authRouter.post('/login', async (req, res) => {
   loginLimit(req);

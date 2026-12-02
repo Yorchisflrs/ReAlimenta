@@ -46,6 +46,11 @@ document.addEventListener('DOMContentLoaded', () => {
       location.assign(`/api/auth/google/start?rol=${encodeURIComponent(button.dataset.googleRole)}&consent=1`);
     }));
   }
+  const demoPanel = document.querySelector('.demo-account-panel');
+  if (demoPanel) {
+    demoPanel.hidden = true;
+    REA.request('/api/auth/options').then(result => { demoPanel.hidden = result.data?.demo_accounts !== true; }).catch(() => {});
+  }
   document.querySelectorAll('[data-demo-account]').forEach(button => button.addEventListener('click', () => {
     document.querySelector('#login-email').value = `${button.dataset.demoAccount}@realimenta.test`;
     document.querySelector('#login-password').value = 'Realimenta2026!';
