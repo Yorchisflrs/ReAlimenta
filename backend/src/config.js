@@ -22,7 +22,8 @@ export const config = {
   sessionSecret: process.env.SESSION_SECRET || '',
   google: {
     clientId: (process.env.GOOGLE_CLIENT_ID || '').trim(),
-    clientSecret: (process.env.GOOGLE_CLIENT_SECRET || '').trim()
+    clientSecret: (process.env.GOOGLE_CLIENT_SECRET || '').trim(),
+    adminEmails: [...new Set((process.env.GOOGLE_ADMIN_EMAILS || '').split(',').map(email => email.trim().toLowerCase()).filter(Boolean))]
   },
   database: {
     host: process.env.DB_HOST || process.env.MYSQLHOST || '127.0.0.1',

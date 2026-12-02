@@ -5,6 +5,7 @@ import { audit, db, transaction } from './db.js';
 import { config } from './config.js';
 import { canSignIn, cookieOptions, hashPassword, issueSession, requireAuth, revoke } from './auth.js';
 import { loginEmail } from './validation.js';
+import { isGoogleAdminEmail } from './google-admins.js';
 
 const CALLBACK = '/api/auth/google/callback';
 const FLOW_COOKIE = 'realimenta_google_flow';
@@ -85,6 +86,28 @@ function identity(payload, nonce) {
   return { sub: payload.sub, email: loginEmail(payload.email), name: personName(payload) };
 }
 
+async function administratorForGoogle(client, google, linked) {
+  const existing = (await client.query('SELECT * FROM usuarios WHERE correo = ? FOR UPDATE', [google.email])).rows[0];
+  if ((linked && existing && linked.id_usuario !== existing.id_usuario) || (existing?.google_sub && existing.google_sub !== google.sub))
+    throw Object.assign(new Error('La identidad ya pertenece a otra cuenta.'), { oauthCode: 'different' });
+  const account = linked || existing;
+  if (account && !canSignIn(account.estado)) throw Object.assign(new Error('Cuenta suspendida.'), { oauthCode: 'suspended' });
+  const changed = !account || account.rol !== 'administrador' || account.google_sub !== google.sub;
+  let userId = account?.id_usuario;
+  if (!account) {
+    const password = await hashPassword(randomBytes(32).toString('hex'));
+    const created = await client.query("INSERT INTO usuarios (nombres, correo, password_hash, google_sub, rol, estado) VALUES (?, ?, ?, ?, 'administrador', 'activo')", [google.name, google.email, password, google.sub]);
+    userId = created.insertId;
+  } else if (changed) {
+    // Invalida contraseñas y sesiones anteriores antes de conceder permisos administrativos.
+    const password = await hashPassword(randomBytes(32).toString('hex'));
+    await client.query("UPDATE usuarios SET google_sub = ?, correo = ?, rol = 'administrador', estado = 'activo', password_hash = ? WHERE id_usuario = ?", [google.sub, google.email, password, userId]);
+  }
+  if (changed) await audit(client, userId, 'usuarios', userId, 'autorizar_administrador_google', { rol_anterior: account?.rol || null, identidad_google_verificada: true });
+  const row = (await client.query('SELECT * FROM usuarios WHERE id_usuario = ?', [userId])).rows[0];
+  return { row, fresh: !account, linked: changed && Boolean(account) };
+}
+
 async function accountForGoogle(flow, google, currentUser) {
   return transaction(async client => {
     const linked = (await client.query('SELECT * FROM usuarios WHERE google_sub = ? FOR UPDATE', [google.sub])).rows[0];
@@ -96,16 +119,19 @@ async function accountForGoogle(flow, google, currentUser) {
         throw Object.assign(new Error('El correo no coincide con esta cuenta.'), { oauthCode: 'different' });
       if (account.google_sub && account.google_sub !== google.sub)
         throw Object.assign(new Error('Ya existe otra vinculación.'), { oauthCode: 'different' });
+      if (isGoogleAdminEmail(google.email)) return administratorForGoogle(client, google, linked);
       if (!account.google_sub) {
         await client.query('UPDATE usuarios SET google_sub = ? WHERE id_usuario = ?', [google.sub, account.id_usuario]);
         await audit(client, account.id_usuario, 'usuarios', account.id_usuario, 'vincular_google');
       }
       return { row: { ...account, google_sub: google.sub }, fresh: false, linked: true };
     }
+    if (isGoogleAdminEmail(google.email)) return administratorForGoogle(client, google, linked);
     if (linked) return { row: linked, fresh: false, linked: false };
     // No se enlaza por coincidencia de correo: Google identifica la cuenta de forma estable con sub.
     if ((await client.query('SELECT 1 FROM usuarios WHERE correo = ? FOR UPDATE', [google.email])).rowCount)
       throw Object.assign(new Error('El correo ya tiene cuenta local.'), { oauthCode: 'existing' });
+    if (!['donante', 'organizacion'].includes(flow.role)) throw Object.assign(new Error('Elige el tipo de cuenta.'), { oauthCode: 'role' });
     const randomPassword = await hashPassword(randomBytes(32).toString('hex'));
     const user = await client.query('INSERT INTO usuarios (nombres, correo, password_hash, google_sub, rol) VALUES (?, ?, ?, ?, ?)',
       [google.name, google.email, randomPassword, google.sub, flow.role]);
@@ -126,7 +152,7 @@ export function createGoogleRouter({ exchange = exchangeCode, verify = verifyIde
   const router = Router();
   router.get('/status', (req, res) => res.json({ data: { enabled: enabled(), redirect_uri: enabled() ? callbackUrl() : null } }));
   router.get('/start', (req, res) => {
-    if (!['donante', 'organizacion'].includes(req.query.rol) || req.query.consent !== '1')
+    if ((req.query.rol !== undefined && !['donante', 'organizacion'].includes(req.query.rol)) || req.query.consent !== '1')
       return res.redirect('/login.html?google=consent');
     const url = begin(req, res, 'login', req.query.rol);
     return res.redirect(url || '/login.html?google=unavailable');
@@ -151,11 +177,11 @@ export function createGoogleRouter({ exchange = exchangeCode, verify = verifyIde
       revoke(req.session);
       res.cookie('realimenta_session', issued.token, { ...cookieOptions, maxAge: config.sessionHours * 3600000 });
       const page = account.row.rol === 'donante' ? 'donante.html' : account.row.rol === 'organizacion' ? 'organizacion.html' : 'administrador.html';
-      return res.redirect(`/${page}${account.fresh || account.linked || !account.row.telefono ? '#perfil' : ''}`);
+      return res.redirect(`/${page}${account.row.rol !== 'administrador' && (account.fresh || account.linked || !account.row.telefono) ? '#perfil' : ''}`);
     } catch (error) {
-      const code = ['existing', 'different', 'session'].includes(error.oauthCode) ? error.oauthCode : 'error';
+      const code = ['existing', 'different', 'session', 'suspended', 'role'].includes(error.oauthCode) ? error.oauthCode : 'error';
       if (code === 'error') console.error('Falló el inicio de sesión con Google. Revise la configuración OAuth y la conexión.');
-      return res.redirect(`/login.html?google=${code}`);
+      return res.redirect(code === 'role' ? '/registro.html?google=role' : `/login.html?google=${code}`);
     }
   });
   return router;

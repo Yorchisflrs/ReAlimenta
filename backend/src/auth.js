@@ -3,6 +3,7 @@ import { promisify } from 'node:util';
 import { Router } from 'express';
 import { db, transaction, audit } from './db.js';
 import { config } from './config.js';
+import { isGoogleAdminEmail } from './google-admins.js';
 import { fail } from './errors.js';
 import { unlink } from 'node:fs/promises';
 import { text, registrationProfile, phone, personName, loginEmail, registrationEmail, password as passwordRule } from './validation.js';
@@ -162,7 +163,7 @@ authRouter.post('/login', async (req, res) => {
   const row = (await db.query('SELECT * FROM usuarios WHERE correo = ?', [correo])).rows[0];
   // Ejecutar hash también para usuarios inexistentes reduce diferencias de tiempo observables.
   const verified = await verifyPassword(password, row?.password_hash || DUMMY_HASH);
-  if (!row || !verified || !canSignIn(row.estado)) { failedAttempt(req); fail(401, 'INVALID_CREDENTIALS', 'Correo o contraseña incorrectos.'); }
+  if (!row || !verified || !canSignIn(row.estado) || isGoogleAdminEmail(correo)) { failedAttempt(req); fail(401, 'INVALID_CREDENTIALS', 'Correo o contraseña incorrectos.'); }
   const issued = issueSession(row);
   revoke(req.session);
   await audit(db, row.id_usuario, 'usuarios', row.id_usuario, 'iniciar_sesion');
@@ -196,6 +197,7 @@ authRouter.post('/register', async (req, res) => {
   registerLimit(req);
   const nombre = personName(req.body.nombre, 'nombre');
   const correo = registrationEmail(req.body.correo);
+  if (isGoogleAdminEmail(correo)) fail(409, 'GOOGLE_REQUIRED', 'Para esta cuenta, utiliza Continuar con Google.');
   const rol = req.body.rol;
   if (!['donante', 'organizacion'].includes(rol)) fail(422, 'INVALID_ROLE', 'Solo se permite registro público de donantes o beneficiarias.');
   const telefono = phone(req.body.telefono);

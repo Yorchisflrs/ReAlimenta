@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { db, transaction, audit, placeholders } from './db.js';
 import { config } from './config.js';
+import { isGoogleAdminEmail } from './google-admins.js';
 import { requireAuth, requireRole, requireVerified, userFromRow, publicUser, canSignIn, isDemoEmail } from './auth.js';
 import { fail } from './errors.js';
 import { id, text, optionalText, number, date, donationInput, registrationProfile, registrationEmail, bool, phone, personName, words, optionalWords } from './validation.js';
@@ -456,6 +457,7 @@ businessRouter.patch('/perfil', async (req, res) => {
   const nombre = personName(req.body.nombre ?? req.user.nombre, 'nombre');
   const telefono = phone(req.body.telefono ?? req.user.telefono);
   const correo = req.body.correo == null || req.body.correo === req.user.correo ? req.user.correo : registrationEmail(req.body.correo);
+  if (correo !== req.user.correo && isGoogleAdminEmail(correo)) fail(409, 'GOOGLE_REQUIRED', 'Este correo está reservado para acceso con Google.');
   // Las cuentas de prueba conservan su correo: el inicio de sesión de demostración depende de él.
   if (correo !== req.user.correo && isDemoEmail(req.user.correo)) fail(409, 'DEMO_EMAIL_LOCKED', 'El correo de una cuenta de prueba no se puede cambiar.');
   const completingGoogle = req.user.rol !== 'administrador' && req.user.google_connected && (!req.user.telefono || !req.user.perfil?.foto_url);
