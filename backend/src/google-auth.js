@@ -151,7 +151,7 @@ export function createGoogleRouter({ exchange = exchangeCode, verify = verifyIde
       revoke(req.session);
       res.cookie('realimenta_session', issued.token, { ...cookieOptions, maxAge: config.sessionHours * 3600000 });
       const page = account.row.rol === 'donante' ? 'donante.html' : account.row.rol === 'organizacion' ? 'organizacion.html' : 'administrador.html';
-      return res.redirect(`/${page}${account.fresh || account.linked ? '#perfil' : ''}`);
+      return res.redirect(`/${page}${account.fresh || account.linked || !account.row.telefono ? '#perfil' : ''}`);
     } catch (error) {
       const code = ['existing', 'different', 'session'].includes(error.oauthCode) ? error.oauthCode : 'error';
       if (code === 'error') console.error('Falló el inicio de sesión con Google. Revise la configuración OAuth y la conexión.');

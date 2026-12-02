@@ -34,16 +34,19 @@ document.addEventListener('DOMContentLoaded', () => {
     panel.className = 'google-auth-panel';
     panel.innerHTML = `<p class="google-auth-divider">O entra más rápido</p><h2>Continuar con Google</h2><p>Usaremos el nombre y correo de tu cuenta Google. Para donar o solicitar, después completarás los datos de tu local y esperaremos la verificación.</p><label class="check-row"><input type="checkbox" data-google-consent><span>Autorizo a REAlimenta a usar mi nombre y correo para crear o encontrar mi cuenta y coordinar donaciones.</span></label><div class="google-auth-actions"><button type="button" class="btn btn-secondary" data-google-role="donante" disabled><strong class="google-g" aria-hidden="true">G</strong> Soy donante</button><button type="button" class="btn btn-secondary" data-google-role="organizacion" disabled><strong class="google-g" aria-hidden="true">G</strong> Soy beneficiaria</button></div><p class="small-muted" data-google-status>Consultando disponibilidad de Google…</p>`;
     const registrationRoles = register && document.querySelector('.registration-role-selector');
-    if (registrationRoles) registrationRoles.insertAdjacentElement('beforebegin', panel);
+    if (registrationRoles) {
+      registrationRoles.insertAdjacentElement('afterend', panel);
+      panel.querySelector('.google-auth-actions').innerHTML = '<button type="button" class="btn btn-secondary" data-google-role="selected" disabled><strong class="google-g" aria-hidden="true">G</strong> Continuar con Google</button>';
+    }
     else googleHost.insertAdjacentElement('afterend', panel);
     REA.request('/api/auth/google/status').then(result => {
       const enabled = Boolean(result.data?.enabled);
       panel.querySelectorAll('[data-google-role]').forEach(button => { button.disabled = !enabled; });
-      panel.querySelector('[data-google-status]').textContent = enabled ? 'Tu cuenta se creará pendiente de verificación si es la primera vez.' : 'Google estará disponible al configurar el cliente OAuth local.';
+      panel.querySelector('[data-google-status]').textContent = enabled ? 'Tu cuenta se creará pendiente de verificación si es la primera vez.' : 'El acceso con Google no está disponible en este momento.';
     }).catch(() => { panel.querySelector('[data-google-status]').textContent = 'No se pudo comprobar Google. Revisa la conexión con el servidor.'; });
     panel.querySelectorAll('[data-google-role]').forEach(button => button.addEventListener('click', () => {
       if (!panel.querySelector('[data-google-consent]').checked) { showMessage('Marca la autorización de datos para continuar con Google.'); return; }
-      location.assign(`/api/auth/google/start?rol=${encodeURIComponent(button.dataset.googleRole)}&consent=1`);
+      location.assign(`/api/auth/google/start?rol=${encodeURIComponent(register ? register.querySelector('[name="rol"]').value : button.dataset.googleRole)}&consent=1`);
     }));
   }
   const demoPanel = document.querySelector('.demo-account-panel');

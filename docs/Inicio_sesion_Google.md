@@ -1,6 +1,6 @@
 # Inicio de sesión con Google en REAlimenta
 
-El código local está preparado. **Todavía falta crear el cliente OAuth en Google Cloud** y colocar sus credenciales privadas en `.env`; sin ellas, la interfaz muestra Google como pendiente de configuración. No se necesita HTTPS para la prueba local en `127.0.0.1`; para Railway sí se usará un dominio HTTPS.
+El acceso requiere un cliente OAuth de Google Cloud y sus credenciales privadas en `.env` (local) o en Variables del servicio web (Railway). Sin ellas, el botón permanece deshabilitado. No se necesita HTTPS para la prueba local en `127.0.0.1`; para Railway sí se usará un dominio HTTPS.
 
 ## Configuración local del cliente
 
@@ -21,12 +21,18 @@ Si el puerto cambia, también deben cambiar `PORT`, `APP_ORIGIN`, el origen auto
 - El flujo usa `state`, `nonce`, PKCE, cookie temporal HttpOnly y validación del token de identidad. No solicita permisos de Gmail/Drive ni guarda tokens de acceso o actualización.
 - Las cuentas suspendidas siguen bloqueadas. El botón de Google no convierte una cuenta nueva en administrador ni elimina la verificación administrativa.
 
-## Railway más adelante
+## Railway
 
-Cuando exista el dominio HTTPS, agregar su origen `https://DOMINIO` y la URI exacta `https://DOMINIO/api/auth/google/callback` al mismo cliente o a un cliente web separado. Configurar `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET` como Variables privadas del servicio web, además de `APP_ORIGIN=https://DOMINIO`. Reiniciar o desplegar el servicio y probar el acceso desde la URL pública.
+El dominio actual es `https://realimenta-production.up.railway.app`. Registrar ese origen y la URI exacta `https://realimenta-production.up.railway.app/api/auth/google/callback` en el cliente web. Configurar `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET` como Variables privadas del servicio web, además de `APP_ORIGIN=https://DOMINIO`. Reiniciar o desplegar el servicio y probar el acceso desde la URL pública.
 
 ## Comprobaciones y errores comunes
 
 `GET /api/auth/google/status` indica si las dos credenciales están configuradas y muestra la URI que usará el servidor. `redirect_uri_mismatch` significa que esa URI no coincide exactamente con la registrada en Google. Si la cuenta de la universidad bloquea aplicaciones externas, revisar la política de su administrador o probar una cuenta permitida en la pantalla de consentimiento.
 
 Fuentes: [Google OAuth para servidor web](https://developers.google.com/identity/protocols/oauth2/web-server) y [OpenID Connect: ID token y `sub`](https://developers.google.com/identity/openid-connect/openid-connect).
+
+## Registro según el rol
+
+En el registro se elige Donante o Beneficiaria una sola vez y se pulsa Continuar con Google. Google confirma nombre y correo; en el primer acceso se abre automáticamente Completa tu registro. Se exige teléfono, DNI, dirección y mapa, foto del local y consentimiento; para donantes también RUC y nombre del negocio, y para beneficiarias tipo de entidad y número de personas atendidas. Hasta la verificación administrativa no se puede publicar ni solicitar. El rol de una cuenta existente se conserva aunque se elija otro botón al entrar.
+
+La prueba real de la cuenta Google requiere que la persona elija su cuenta y autorice el acceso. Si el proyecto OAuth sigue En pruebas, agregar los correos de demostración en Público → Usuarios de prueba de Google Auth Platform.

@@ -56,7 +56,7 @@ test('Google OAuth crea cuenta pendiente, usa sub, rechaza colisiones y permite 
     const second = await begin('organizacion');
     claims = { ...claims, email: 'correo-cambiado@gmail.com', nonce: second.nonce };
     const again = await callback(second);
-    assert.equal(again.headers.get('location'), '/donante.html');
+    assert.equal(again.headers.get('location'), '/donante.html#perfil');
     assert.equal((await db.query('SELECT COUNT(*) AS total FROM usuarios WHERE google_sub = ?', ['google-123'])).rows[0].total, 1);
 
     const collision = await begin();
