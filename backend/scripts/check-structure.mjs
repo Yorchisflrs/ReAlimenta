@@ -20,7 +20,7 @@ function publicFile(url) {
   if (url.startsWith('/vendor/leaflet/')) return `node_modules/leaflet/dist/${url.slice('/vendor/leaflet/'.length)}`;
   if (url === '/vendor/jspdf/jspdf.umd.min.js') return 'node_modules/jspdf/dist/jspdf.umd.min.js';
   if (url === '/' || url === '/index.html') return 'index.html';
-  if (/^\/(?:login|registro|recuperar|donante|organizacion|administrador)\.html$/.test(url)) return `frontend/pages${url}`;
+  if (/^\/(?:login|registro|recuperar|donante|organizacion|administrador|ayuda|contacto|terminos)\.html$/.test(url)) return `frontend/pages${url}`;
   return `frontend${url}`;
 }
 const html = ['index.html', ...(await files('frontend/pages')).filter(f => f.endsWith('.html'))];

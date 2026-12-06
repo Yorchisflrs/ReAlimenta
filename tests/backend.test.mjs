@@ -226,7 +226,7 @@ test('Seguridad: autenticación, roles, CSRF, Origin, páginas y archivos privad
 test('Registro público: administrador prohibido, usuario pendiente, perfil pendiente y datos geográficos persistentes', async () => {
   const { default: sharp } = await import('sharp');
   const foto = { tipo: 'image/png', datos: (await sharp({ create: { width: 40, height: 30, channels: 3, background: '#0b7156' } }).png().toBuffer()).toString('base64') };
-  const payload = { nombre: 'Donante registrado de prueba', correo: 'nuevo.donante@gmail.com', telefono: '951000000', rol: 'donante', contrasena: password, acepta_datos: true, foto, perfil: { nombre_establecimiento: 'Donante nuevo', ruc: '20123456789', dni_representante: '71234567', direccion: 'Punto de prueba Puno', departamento: 'Puno', provincia: 'Puno', distrito: 'Puno', referencia: 'Frente al parque', latitud: -15.84, longitud: -70.02, ubicacion_confirmada: true } };
+  const payload = { nombre: 'Donante registrado de prueba', correo: 'nuevo.donante@gmail.com', telefono: '951000000', rol: 'donante', contrasena: password, acepta_datos: true, acepta_terminos: true, version_terminos: '2026-12-05', foto, perfil: { nombre_establecimiento: 'Donante nuevo', ruc: '20123456789', dni_representante: '71234567', direccion: 'Punto de prueba Puno', departamento: 'Puno', provincia: 'Puno', distrito: 'Puno', referencia: 'Frente al parque', latitud: -15.84, longitud: -70.02, ubicacion_confirmada: true } };
   assert.equal((await call('POST', '/api/auth/register', { ...payload, rol: 'administrador' })).status, 422);
   assert.equal((await call('POST', '/api/auth/register', { ...payload, perfil: { ...payload.perfil, ubicacion_confirmada: false } })).status, 422);
   assert.equal((await call('POST', '/api/auth/register', { ...payload, telefono: '1'.repeat(21) })).status, 422);
@@ -525,7 +525,7 @@ test('Perfil: edición completa con foto, DNI privado y fotos visibles solo entr
   assert.doesNotMatch(JSON.stringify(catalog), /40111222/);
   // Foto de la beneficiaria: el donante la ve solo si ella le envió una solicitud (organización nueva, sin relación previa).
   const orgEmail = 'vaso.leche.nuevo@gmail.com';
-  const registered = await call('POST', '/api/auth/register', { nombre: 'Elena Mamani Choque', correo: orgEmail, telefono: '951666777', rol: 'organizacion', contrasena: 'vaso12345', acepta_datos: true, foto, perfil: { nombre: 'Vaso de Leche Barrio Bellavista', tipo_organizacion: 'Vaso de Leche', numero_beneficiarios: 45, dni_representante: '42424242', direccion: 'Jr. Ayacucho 300', departamento: 'Puno', provincia: 'Puno', distrito: 'Puno', latitud: -15.84, longitud: -70.02, ubicacion_confirmada: true } });
+  const registered = await call('POST', '/api/auth/register', { nombre: 'Elena Mamani Choque', correo: orgEmail, telefono: '951666777', rol: 'organizacion', contrasena: 'vaso12345', acepta_datos: true, acepta_terminos: true, version_terminos: '2026-12-05', foto, perfil: { nombre: 'Vaso de Leche Barrio Bellavista', tipo_organizacion: 'Vaso de Leche', numero_beneficiarios: 45, dni_representante: '42424242', direccion: 'Jr. Ayacucho 300', departamento: 'Puno', provincia: 'Puno', distrito: 'Puno', latitud: -15.84, longitud: -70.02, ubicacion_confirmada: true } });
   assert.equal(registered.status, 201, JSON.stringify(registered.data));
   await db.query("UPDATE organizaciones SET estado_verificacion = 'verificado' WHERE id_usuario = ?", [registered.data.data.id_usuario]);
   const orgLogin = await call('POST', '/api/auth/login', { correo: orgEmail, contrasena: 'vaso12345' });
@@ -550,7 +550,7 @@ test('Cambio de contraseña desde el perfil: exige la actual y renueva la sesió
   const { default: sharp } = await import('sharp');
   const foto = { tipo: 'image/png', datos: (await sharp({ create: { width: 20, height: 20, channels: 3, background: '#0b7156' } }).png().toBuffer()).toString('base64') };
   const correo = 'cambio.clave@gmail.com';
-  assert.equal((await call('POST', '/api/auth/register', { nombre: 'Lucía Condori Ramos', correo, telefono: '951444555', rol: 'organizacion', contrasena: 'clave1234', acepta_datos: true, foto, perfil: { nombre: 'Comedor Popular Central', tipo_organizacion: 'Comedor Popular', numero_beneficiarios: 80, dni_representante: '45454545', direccion: 'Jr. Moquegua 210', departamento: 'Puno', provincia: 'Puno', distrito: 'Puno', latitud: -15.84, longitud: -70.02, ubicacion_confirmada: true } })).status, 201);
+  assert.equal((await call('POST', '/api/auth/register', { nombre: 'Lucía Condori Ramos', correo, telefono: '951444555', rol: 'organizacion', contrasena: 'clave1234', acepta_datos: true, acepta_terminos: true, version_terminos: '2026-12-05', foto, perfil: { nombre: 'Comedor Popular Central', tipo_organizacion: 'Comedor Popular', numero_beneficiarios: 80, dni_representante: '45454545', direccion: 'Jr. Moquegua 210', departamento: 'Puno', provincia: 'Puno', distrito: 'Puno', latitud: -15.84, longitud: -70.02, ubicacion_confirmada: true } })).status, 201);
   const logged = await call('POST', '/api/auth/login', { correo, contrasena: 'clave1234' });
   const account = { cookie: logged.response.headers.get('set-cookie').split(';')[0], csrfToken: logged.data.csrfToken };
   assert.equal((await call('POST', '/api/auth/contrasena', { actual: 'incorrecta1', nueva: 'nueva12345' }, account)).status, 422);
@@ -582,7 +582,7 @@ async function photo(color = '#0b7156') {
 async function registerAccount(rol, correo, { verify = true, perfil = {} } = {}) {
   const base = { direccion: 'Jr. Lima 100', departamento: 'Puno', provincia: 'Puno', distrito: 'Puno', latitud: -15.84, longitud: -70.02, ubicacion_confirmada: true, dni_representante: '41414141' };
   const profile = rol === 'donante' ? { nombre_establecimiento: 'Bodega de prueba', ruc: '20111222333', ...base, ...perfil } : { nombre: 'Comedor de prueba', tipo_organizacion: 'Comedor Popular', numero_beneficiarios: 40, ...base, ...perfil };
-  const result = await call('POST', '/api/auth/register', { nombre: 'Rosa Apaza Flores', correo, telefono: '951777888', rol, contrasena: 'clave1234', acepta_datos: true, foto: await photo(), perfil: profile });
+  const result = await call('POST', '/api/auth/register', { nombre: 'Rosa Apaza Flores', correo, telefono: '951777888', rol, contrasena: 'clave1234', acepta_datos: true, acepta_terminos: true, version_terminos: '2026-12-05', foto: await photo(), perfil: profile });
   assert.equal(result.status, 201, JSON.stringify(result.data));
   if (verify) assert.equal((await call('POST', `/api/admin/cuentas/${result.data.data.id_usuario}/verificacion`, { estado: 'verificado' }, accounts.admin)).status, 200);
   const logged = await call('POST', '/api/auth/login', { correo, contrasena: 'clave1234' });
@@ -758,7 +758,7 @@ test('Listas del sistema: el administrador agrega, desactiva y elimina tipos de 
   assert.doesNotMatch((await call('GET', '/js/puno.js')).data, /Albergue infantil/);
   const me = (await call('GET', '/api/perfil', undefined, org)).data.data;
   assert.equal((await call('PATCH', '/api/perfil', { nombre: me.usuario.nombre, telefono: me.usuario.telefono, correo: me.usuario.correo, perfil: { ...me.perfil } }, org)).status, 200);
-  const blocked = await call('POST', '/api/auth/register', { nombre: 'Juana Ccori Mamani', correo: 'otro.albergue@gmail.com', telefono: '951777999', rol: 'organizacion', contrasena: 'clave1234', acepta_datos: true, foto: await photo(), perfil: { nombre: 'Albergue Dos', tipo_organizacion: 'Albergue infantil', numero_beneficiarios: 10, dni_representante: '42424243', direccion: 'Jr. Lima 101', departamento: 'Puno', provincia: 'Puno', distrito: 'Puno', latitud: -15.84, longitud: -70.02, ubicacion_confirmada: true } });
+  const blocked = await call('POST', '/api/auth/register', { nombre: 'Juana Ccori Mamani', correo: 'otro.albergue@gmail.com', telefono: '951777999', rol: 'organizacion', contrasena: 'clave1234', acepta_datos: true, acepta_terminos: true, version_terminos: '2026-12-05', foto: await photo(), perfil: { nombre: 'Albergue Dos', tipo_organizacion: 'Albergue infantil', numero_beneficiarios: 10, dni_representante: '42424243', direccion: 'Jr. Lima 101', departamento: 'Puno', provincia: 'Puno', distrito: 'Puno', latitud: -15.84, longitud: -70.02, ubicacion_confirmada: true } });
   assert.equal(blocked.status, 422);
   assert.equal((await call('DELETE', `/api/admin/catalogos/${albergue.id_catalogo}`, undefined, accounts.admin)).status, 409);
   // Tipo de alimento nuevo: se puede publicar con él y, si no se usó, eliminarlo.

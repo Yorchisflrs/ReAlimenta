@@ -237,11 +237,11 @@ function milestoneInput(user, body) {
     conserva_frio: body.conserva_frio == null || body.conserva_frio === '' ? null : bool(body.conserva_frio, 'conserva_frio')
   };
   if (!CONDITIONS.includes(value.condicion_declarada)) fail(422, 'CUSTODY_CONDITION', 'Selecciona una condición válida.');
-  if (type === 'observacion' && value.observacion.length < 5) fail(422, 'VALIDATION_ERROR', 'Escribe la nota que quieres agregar (al menos 5 caracteres).');
+  // La observación escrita es opcional; el estado declarado se registra aunque no haya texto.
   return { type, value };
 }
 export const getTracking = (user, trackingId, client = db) => trackingFor(user, trackingId, client);
-const STEP_TEXT = { listo: 'El alimento está listo para recoger.', recogido: 'Se recogió el alimento.', confirmado: 'La beneficiaria recibió el alimento.', con_problemas: 'La beneficiaria recibió el alimento con problemas.' };
+const STEP_TEXT = { observacion: 'Observación registrada sobre el alimento.', listo: 'El alimento está listo para recoger.', recogido: 'Se recogió el alimento.', confirmado: 'La beneficiaria recibió el alimento.', con_problemas: 'La beneficiaria recibió el alimento con problemas.' };
 // Registra un paso dentro de la transacción recibida; la usan la API y los escenarios de demostración.
 export async function registerMilestone(client, user, trackingId, body) {
   const { type, value } = milestoneInput(user, body);

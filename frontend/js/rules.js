@@ -82,6 +82,7 @@
   });
 
   // Botón de ojo junto a cada campo de contraseña para mostrarla u ocultarla.
+  let passwordSequence = 0;
   function revealPasswords(root = document) {
     root.querySelectorAll?.('input[type="password"]:not([data-reveal])').forEach(input => {
       input.dataset.reveal = 'true';
@@ -91,16 +92,10 @@
       input.before(wrap); wrap.append(input);
       const toggle = document.createElement('button');
       toggle.type = 'button'; toggle.className = 'password-toggle';
+      if (!input.id) input.id = `rea-rule-password-${++passwordSequence}`;
+      toggle.dataset.togglePassword = input.id;
       toggle.setAttribute('aria-label', 'Mostrar contraseña'); toggle.setAttribute('aria-pressed', 'false');
       toggle.innerHTML = '<i class="fa-regular fa-eye" aria-hidden="true"></i>';
-      toggle.addEventListener('click', () => {
-        const show = input.type === 'password';
-        input.type = show ? 'text' : 'password';
-        toggle.setAttribute('aria-label', show ? 'Ocultar contraseña' : 'Mostrar contraseña');
-        toggle.setAttribute('aria-pressed', String(show));
-        toggle.innerHTML = `<i class="fa-regular ${show ? 'fa-eye-slash' : 'fa-eye'}" aria-hidden="true"></i>`;
-        input.focus();
-      });
       wrap.append(toggle);
     });
   }

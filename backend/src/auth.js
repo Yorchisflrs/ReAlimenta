@@ -3,6 +3,7 @@ import { promisify } from 'node:util';
 import { Router } from 'express';
 import { db, transaction, audit } from './db.js';
 import { config } from './config.js';
+import { requireTerms, TERMS } from './terms.js';
 import { isGoogleAdminEmail } from './google-admins.js';
 import { fail } from './errors.js';
 import { unlink } from 'node:fs/promises';
@@ -204,6 +205,7 @@ authRouter.post('/register', async (req, res) => {
   const perfil = registrationProfile(req.body, rol);
   // Consentimiento para tratar los datos personales (Ley 29733): sin él no se crea la cuenta.
   if (req.body.acepta_datos !== true) fail(422, 'CONSENT_REQUIRED', 'Para registrarte, acepta el uso de tus datos personales.');
+  requireTerms(req.body);
   const hash = await hashPassword(passwordInput(req.body.contrasena));
   const foto = await saveLocalPhoto(req.body.foto);
   perfil.foto_local = foto.relativePath;
@@ -217,7 +219,7 @@ authRouter.post('/register', async (req, res) => {
       const entries = Object.entries(perfil);
       await client.query(`INSERT INTO ${rol === 'donante' ? 'donantes' : 'organizaciones'} (id_usuario, ${entries.map(([key]) => key).join(', ')})
         VALUES (?, ${entries.map(() => '?').join(', ')})`, [user.insertId, ...entries.map(([, value]) => value)]);
-      await audit(client, user.insertId, 'usuarios', user.insertId, 'registrar', { rol, estado_verificacion: 'pendiente', consentimiento_datos: true });
+      await audit(client, user.insertId, 'usuarios', user.insertId, 'registrar', { rol, estado_verificacion: 'pendiente', consentimiento_datos: true, acepta_terminos: true, version_terminos: TERMS.version });
       return { id_usuario: user.insertId, estado_verificacion: 'pendiente', message: 'Cuenta registrada. El perfil requiere verificación administrativa; puede iniciar sesión para consultar sus datos.' };
     });
   } catch (error) {

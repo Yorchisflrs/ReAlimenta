@@ -12,7 +12,7 @@ async function pdf(page, selector, expected) {
   expect(download.suggestedFilename()).toMatch(expected);expect(await download.failure()).toBeNull();
 }
 
-test('Cinco fotos, vista previa y borradores; ruta, solicitud, seguimiento y comprobante de administración',async({browser,page})=>{
+test('Cinco fotos, vista previa y borradores; solicitud, seguimiento y comprobante de administración',async({browser,page})=>{
   const errors=[];page.on('pageerror',error=>errors.push(error.message));
   const food=`Pan artesanal prueba ${Date.now()}`;
   await login(page,'donante');await page.locator('.sidebar-nav [data-view="nueva-donacion"]').click();
@@ -38,11 +38,9 @@ test('Cinco fotos, vista previa y borradores; ruta, solicitud, seguimiento y com
   try {
     await login(org,'organizacion');await org.locator('.sidebar-nav [data-view="disponibles"]').click();
     await org.locator('[data-filter="q"]').fill(food);await org.locator('.mvp-donation-card').filter({hasText:food}).getByRole('button',{name:'Ver detalles',exact:true}).click();
-    const routeData={id_evaluacion:1,ida:{duracion_min:12,distancia_km:3},vuelta:{duracion_min:10,distancia_km:3.2,geometria:{type:'LineString',coordinates:[[-70.028,-15.84],[-70.02,-15.83]]}},evaluacion:{color:'verde',mensaje:'Hay margen de tiempo.',avisos:[],demora_trafico_min:15,espera_min:0,recojo_min:10,tiempo_total_min:47,tiempo_disponible_min:200}};
-    await org.route('**/api/donaciones/*/evaluacion-ruta',r=>r.fulfill({json:{data:routeData}}));
-    await org.locator('[data-calculate-route]').click();await expect(org.locator('[data-route-result]')).toContainText('Con margen de tiempo');
+    await expect(org.locator('[data-calculate-route]')).toHaveCount(0);
     await org.locator('[data-action="new-request"]').click();const rf=org.locator('#request-form');
-    await expect(rf.locator('[name="tiempo_llegada_min"]')).toHaveValue('12');
+    await rf.locator('[name="tiempo_llegada_min"]').fill('20');
     await rf.locator('[name="telefono"]').fill('951234567');await rf.locator('[name="telefono"]').pressSequentially('ab123');await expect(rf.locator('[name="telefono"]')).toHaveValue('951234567');
     await rf.locator('[name="fecha_propuesta"]').fill(limaInput(45));await rf.locator('[name="transporte_declarado"]').fill('Mototaxi');await rf.locator('[name="recipiente_declarado"]').fill('Caja cerrada');
     await rf.locator('button[type="submit"]').click();await pdf(org,'#app-dialog [data-action="draft-request"]',/^borrador-solicitud\.pdf$/);
@@ -51,8 +49,7 @@ test('Cinco fotos, vista previa y borradores; ruta, solicitud, seguimiento y com
     await page.locator('.sidebar-nav [data-view="solicitudes"]').click();const card=page.locator('.mvp-request-card').filter({hasText:food});
     await card.locator('[data-action="accept-request"]').click();await page.locator('#decision-form button[type="submit"]').click();
     await expect(page.locator('[data-custody-detail]')).toContainText(food);
-    await page.route('**/api/seguimiento/*/evaluacion-ruta',r=>r.fulfill({json:{data:routeData}}));
-    await page.locator('[data-calculate-route]').click();await expect(page.locator('[data-route-result]')).toContainText('Con margen de tiempo');
+    await expect(page.locator('[data-calculate-route]')).toHaveCount(0);
     const admin=await context.newPage();await login(admin,'admin');await admin.locator('.sidebar-nav [data-view="solicitudes"]').click();
     const adminCard=admin.locator('.mvp-request-card').filter({hasText:food});await expect(adminCard).toBeVisible();
     const adminDownload=admin.waitForEvent('download');await adminCard.locator('[data-action="request-receipt"]').click();

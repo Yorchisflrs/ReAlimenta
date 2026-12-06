@@ -8,7 +8,7 @@ import { authRouter, loadSession, checkOrigin, csrf, requireAuth, requireRole } 
 import { createGoogleRouter } from './google-auth.js';
 import { businessRouter, getStats } from './business.js';
 import { errorHandler } from './errors.js';
-import { createLogisticsRouter } from './logistics.js';
+import { publicInfoRouter } from './public-info.js';
 import { custodyRouter } from './custody.js';
 import { photoRouter,mediaRouter,localMediaRouter } from './photos.js';
 import { recoveryRouter } from './recovery.js';
@@ -76,11 +76,13 @@ export function createApp() {
     }
   });
   app.get('/api/public/stats', async (req, res) => res.json({ data: await getStats() }));
+  // Funcionalidades retiradas: no se consulta ningún proveedor ni se acepta cálculo de rutas.
+  app.all(['/api/geocode', '/api/donaciones/:id/evaluacion-ruta', '/api/seguimiento/:id/evaluacion-ruta'], (req, res) => res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Este servicio no está disponible.' } }));
   app.use('/api', loadSession, csrf);
   app.use('/api/auth', authRouter);
   app.use('/api/auth/google', createGoogleRouter());
   app.use('/api/auth', recoveryRouter);
-  app.use('/api', createLogisticsRouter());
+  app.use('/api', publicInfoRouter);
   app.use('/api', notificationRouter);
   app.use('/api', adminRouter);
   app.use('/api', verificationRouter);
@@ -103,7 +105,7 @@ export function createApp() {
   }
   app.get('/', (req, res) => res.sendFile(path.join(root, 'index.html')));
   app.get('/index.html', (req, res) => res.sendFile(path.join(root, 'index.html')));
-  for (const name of ['login.html', 'registro.html','recuperar.html']) app.get(`/${name}`, (req, res) => res.sendFile(path.join(config.pagesDir, name)));
+  for (const name of ['login.html', 'registro.html', 'recuperar.html', 'ayuda.html', 'contacto.html', 'terminos.html']) app.get(`/${name}`, (req, res) => res.sendFile(path.join(config.pagesDir, name)));
   // Catálogo de provincias/distritos y patrones de validación, generado por el backend.
   app.get('/js/puno.js', (req, res) => res.set('Cache-Control', 'no-cache').type('application/javascript').send(browserScript({ TIPOS_ORGANIZACION: activeValues('tipo_organizacion'), TIPOS_ALIMENTO: activeValues('tipo_alimento') })));
   for (const directory of ['assets', 'css', 'js']) app.use(`/${directory}`, express.static(path.join(config.frontendDir, directory), { dotfiles: 'deny', index: false }));

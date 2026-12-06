@@ -66,11 +66,6 @@ document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('[data-demo-account]').forEach(item => item.classList.toggle('selected', item === button));
     document.querySelector('#login-email').focus();
   }));
-  document.querySelectorAll('[data-toggle-password]').forEach(button => button.addEventListener('click', () => {
-    const input = document.getElementById(button.dataset.togglePassword);
-    input.type = input.type === 'password' ? 'text' : 'password';
-    button.setAttribute('aria-label', input.type === 'password' ? 'Mostrar contraseña' : 'Ocultar contraseña');
-  }));
   login?.addEventListener('submit', async event => {
     event.preventDefault();
     if (!login.reportValidity()) return;
@@ -134,37 +129,10 @@ document.addEventListener('DOMContentLoaded', () => {
   };
   if (window.REAMaps) picker = REAMaps.mountPicker(document.querySelector('#registration-map'), { onChange: updateCoordinates });
   document.querySelector('[data-location-confirm]').addEventListener('change', event => { confirmed = event.target.checked; });
-  document.querySelector('[data-search-address]').addEventListener('click', async event => {
-    const button = event.currentTarget;
-    const results = document.querySelector('[data-geocode-results]');
-    const query = [register.direccion.value, register.distrito.value, register.provincia.value, 'Perú'].filter(Boolean).join(', ');
-    if (!register.direccion.value.trim()) { showMessage('Escribe una dirección antes de buscarla.'); return; }
-    button.disabled = true;
-    results.replaceChildren();
-    try {
-      const found = await REAMaps.search(query);
-      const locations = Array.isArray(found) ? found : found.data || [];
-      if (!locations.length) results.textContent = 'No encontramos esa dirección. Toca el mapa cerca de tu local: el punto es solo referencial.';
-      locations.slice(0, 5).forEach(item => {
-        const choice = document.createElement('button');
-        choice.type = 'button';
-        choice.className = 'geocode-result';
-        choice.textContent = item.display_name || item.nombre || item.label || 'Seleccionar ubicación';
-        choice.addEventListener('click', () => {
-          const coordinates = { latitud: Number(item.latitud ?? item.lat), longitud: Number(item.longitud ?? item.lon) };
-          updateCoordinates(coordinates);
-          picker?.setPosition?.(coordinates.latitud, coordinates.longitud);
-          picker?.setLatLng?.(coordinates.latitud, coordinates.longitud);
-          results.replaceChildren();
-        });
-        results.append(choice);
-      });
-    } catch (error) { results.textContent = `${error.message} Puedes tocar el mapa cerca de tu local: el punto es solo referencial.`; }
-    finally { button.disabled = false; }
-  });
   register.addEventListener('submit', async event => {
     event.preventDefault();
     if (!register.reportValidity()) return;
+    if (!register.acepta_terminos?.checked) { showMessage('Lee y acepta los términos antes de completar el registro.'); return; }
     if (register.contrasena.value !== register.confirmacion.value) { showMessage('Las contraseñas no coinciden.'); return; }
     if (!confirmed || !register.latitud.value || !register.longitud.value) { showMessage('Marca en el mapa un punto aproximado de tu local y marca la casilla de confirmación.'); return; }
     const button = register.querySelector('[type="submit"]');
@@ -177,7 +145,7 @@ document.addEventListener('DOMContentLoaded', () => {
       else Object.assign(perfil, { nombre: register.entidad.value.trim(), tipo_organizacion: register.tipo_organizacion.value, numero_beneficiarios: Number(register.numero_beneficiarios.value) });
       const file = photoInput.files[0];
       const foto = { tipo: file.type, datos: await readBase64(file) };
-      await REA.request('/api/auth/register', { method: 'POST', body: { nombre: register.nombre.value.trim(), correo: register.correo.value.trim().toLowerCase(), telefono: register.telefono.value.trim(), contrasena: register.contrasena.value, rol: role, perfil, foto, acepta_datos: register.acepta_datos.checked } });
+      await REA.request('/api/auth/register', { method: 'POST', body: { nombre: register.nombre.value.trim(), correo: register.correo.value.trim().toLowerCase(), telefono: register.telefono.value.trim(), contrasena: register.contrasena.value, rol: role, perfil, foto, acepta_datos: register.acepta_datos.checked, acepta_terminos: register.acepta_terminos.checked, version_terminos: register.version_terminos.value } });
       showMessage(role === 'donante' ? '¡Gracias por sumarte!' : 'Tu cuenta está PENDIENTE DE VERIFICACIÓN. Te contactaremos al celular o correo que registraste para coordinar. ¡Gracias por unirte a REAlimenta!', true);
       register.hidden = true;
       document.querySelector('[data-registration-success]').hidden = false;

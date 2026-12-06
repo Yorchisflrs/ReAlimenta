@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { db, transaction, audit, placeholders } from './db.js';
 import { config } from './config.js';
 import { isGoogleAdminEmail } from './google-admins.js';
+import { requireTerms, TERMS } from './terms.js';
 import { requireAuth, requireRole, requireVerified, userFromRow, publicUser, canSignIn, isDemoEmail } from './auth.js';
 import { fail } from './errors.js';
 import { id, text, optionalText, number, date, donationInput, registrationProfile, registrationEmail, bool, phone, personName, words, optionalWords } from './validation.js';
@@ -462,6 +463,7 @@ businessRouter.patch('/perfil', async (req, res) => {
   if (correo !== req.user.correo && isDemoEmail(req.user.correo)) fail(409, 'DEMO_EMAIL_LOCKED', 'El correo de una cuenta de prueba no se puede cambiar.');
   const completingGoogle = req.user.rol !== 'administrador' && req.user.google_connected && (!req.user.telefono || !req.user.perfil?.foto_url);
   if (completingGoogle && req.body.acepta_datos !== true) fail(422, 'CONSENT_REQUIRED', 'Autoriza el uso de tus datos para completar el registro.');
+  if (completingGoogle) requireTerms(req.body);
   const next = req.user.rol === 'administrador' ? null
     : registrationProfile({ ...req.body, perfil: { ...req.user.perfil, ruc: undefined, tipo_organizacion: undefined, numero_beneficiarios: undefined, ...(req.body.perfil || req.body) } }, req.user.rol, !completingGoogle, { tipo_organizacion: req.user.perfil?.tipo_organizacion });
   // Foto nueva opcional: se guarda antes y, si algo falla, se borra; la anterior se borra solo al confirmar.
@@ -483,7 +485,7 @@ businessRouter.patch('/perfil', async (req, res) => {
       // El formulario usa un solo campo de nombre: si cambia, se guarda completo en "nombres".
       if (nombre !== req.user.nombre) await client.query('UPDATE usuarios SET nombres = ?, apellidos = NULL, telefono = ?, correo = ? WHERE id_usuario = ?', [nombre, telefono, correo, req.user.id_usuario]);
       else await client.query('UPDATE usuarios SET telefono = ?, correo = ? WHERE id_usuario = ?', [telefono, correo, req.user.id_usuario]);
-      await audit(client, req.user.id_usuario, 'usuarios', req.user.id_usuario, 'editar_perfil', { ubicacion_actualizada: changedLocation, correo_actualizado: correo !== req.user.correo, foto_actualizada: Boolean(photo) });
+      await audit(client, req.user.id_usuario, 'usuarios', req.user.id_usuario, 'editar_perfil', { ubicacion_actualizada: changedLocation, correo_actualizado: correo !== req.user.correo, foto_actualizada: Boolean(photo), ...(completingGoogle ? { acepta_terminos: true, version_terminos: TERMS.version } : {}) });
       const user = await userFromRow((await client.query('SELECT * FROM usuarios WHERE id_usuario = ?', [req.user.id_usuario])).rows[0], client);
       return { usuario: publicUser(user), perfil: await ownProfile(user, client) };
     });

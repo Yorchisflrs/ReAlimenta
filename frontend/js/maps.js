@@ -51,12 +51,6 @@
     if (latitud !== null && latitud !== undefined && latitud !== '' && longitud !== null && longitud !== undefined && longitud !== '') setPosition(latitud,longitud);
     return { map, setPosition, getPosition: () => position, destroy: () => removeMap(map.getContainer()) };
   }
-  async function search(query) {
-    const response = await fetch(`/api/geocode?q=${encodeURIComponent(query)}`, { credentials: 'same-origin' });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error?.message || 'No se pudo buscar la dirección.');
-    return result.data;
-  }
   // A: lugar de recojo (donante) · B: beneficiaria.
   function showPlaces(container, route) {
     const map = canvas(container);
@@ -72,34 +66,8 @@
     L.marker([route.origen.latitud, route.origen.longitud], { icon: markerIcon('A','#087f5b'),title:'A · Lugar de recojo' }).addTo(map).bindPopup(popup('A · Lugar de recojo',route.origen));
     L.marker([route.destino.latitud, route.destino.longitud], { icon: markerIcon('B','#ef8d3c'),title:'B · Beneficiaria' }).addTo(map).bindPopup(popup('B · Beneficiaria',route.destino));
     const points = L.latLngBounds([[route.origen.latitud, route.origen.longitud], [route.destino.latitud, route.destino.longitud]]);
-    if(route.geometry?.type === 'LineString' && Array.isArray(route.geometry.coordinates)) {
-      const line = L.geoJSON(route.geometry, { style: { color: '#087f5b', weight: 5, opacity: .85 } }).addTo(map);
-      if(line.getBounds().isValid())points.extend(line.getBounds());
-    }
     map.fitBounds(points, { padding: [45,45], maxZoom: 16, animate:false });
     return map;
   }
-  // Mapa simple de llegada: el punto de recojo es fijo y el punto de salida se marca tocando el mapa.
-  function mountEta(container, { destination, start, onStart } = {}) {
-    const map = canvas(container);
-    if (!map) return { setStart() {}, getStart: () => null };
-    const goal = [Number(destination.latitud), Number(destination.longitud)];
-    L.marker(goal, { icon: markerIcon('B','#ef8d3c'), title: 'Lugar de recojo' }).addTo(map).bindTooltip('Lugar de recojo');
-    map.setView(goal, 14);
-    let pin = null, position = null;
-    function setStart(lat, lng) {
-      if (!Number.isFinite(Number(lat)) || !Number.isFinite(Number(lng))) return;
-      position = { latitud: Number(lat), longitud: Number(lng) };
-      if (!pin) {
-        pin = L.marker([lat,lng], { draggable: true, icon: markerIcon('A','#087f5b'), title: 'Punto de salida' }).addTo(map).bindTooltip('Sales de aquí');
-        pin.on('dragend', () => { const point = pin.getLatLng(); setStart(point.lat, point.lng); });
-      } else pin.setLatLng([lat,lng]);
-      map.fitBounds(L.latLngBounds([goal, [lat,lng]]), { padding: [45,45], maxZoom: 16, animate: false });
-      onStart?.(position);
-    }
-    map.on('click', event => setStart(event.latlng.lat, event.latlng.lng));
-    if (start && Number.isFinite(Number(start.latitud)) && Number.isFinite(Number(start.longitud))) setStart(start.latitud, start.longitud);
-    return { setStart, getStart: () => position };
-  }
-  window.REAMaps = { mountPicker, mountEta, search, showPlaces, dispose };
+  window.REAMaps = { mountPicker, showPlaces, dispose };
 })();
