@@ -468,7 +468,7 @@ businessRouter.patch('/perfil', async (req, res) => {
   const next = req.user.rol === 'administrador' ? null
     : registrationProfile({ ...req.body, perfil: { ...req.user.perfil, ruc: undefined, tipo_establecimiento: undefined, tipo_organizacion: undefined, numero_beneficiarios: undefined, ...(req.body.perfil || req.body) } }, req.user.rol, !completingGoogle, { tipo_organizacion: req.user.perfil?.tipo_organizacion, ruc: req.user.perfil?.ruc });
   // Foto nueva opcional: se guarda antes y, si algo falla, se borra; la anterior se borra solo al confirmar.
-  const photo = next && (req.body.foto || (completingGoogle && !req.user.perfil?.foto_url && next.tipo_establecimiento !== 'particular')) ? await saveLocalPhoto(req.body.foto) : null;
+  const photo = next && (req.body.foto || (completingGoogle && !req.user.perfil?.foto_url)) ? await saveLocalPhoto(req.body.foto) : null;
   let previousPhoto = null, result;
   try {
     result = await transaction(async client => {

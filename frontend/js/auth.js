@@ -119,9 +119,7 @@ document.addEventListener('DOMContentLoaded', () => {
       field.hidden = field.dataset.roleOnly !== role;
       field.querySelectorAll('input, select').forEach(input => { input.disabled = field.hidden; });
     });
-    REARules.updateDonorFields(register, true);
   };
-  register.tipo_establecimiento.addEventListener('change', () => REARules.updateDonorFields(register, true));
   document.querySelectorAll('[data-register-role]').forEach(button => button.addEventListener('click', () => selectRole(button.dataset.registerRole)));
   selectRole(role);
   const updateCoordinates = ({ latitud, longitud }) => {
@@ -144,7 +142,7 @@ document.addEventListener('DOMContentLoaded', () => {
     try {
       const geographic = Object.fromEntries(['direccion', 'departamento', 'provincia', 'distrito', 'referencia'].map(name => [name, register.elements.namedItem(name).value.trim()]));
       const perfil = { ...geographic, latitud: Number(register.latitud.value), longitud: Number(register.longitud.value), ubicacion_confirmada: true, responsable: register.nombre.value.trim(), dni_representante: register.dni_representante.value };
-      if (role === 'donante') Object.assign(perfil, { nombre_establecimiento: register.entidad.value.trim(), tipo_establecimiento: register.tipo_establecimiento.value, ruc: register.ruc.disabled ? undefined : register.ruc.value });
+      if (role === 'donante') Object.assign(perfil, { nombre_establecimiento: register.entidad.value.trim(), ruc: register.ruc.value });
       else Object.assign(perfil, { nombre: register.entidad.value.trim(), tipo_organizacion: register.tipo_organizacion.value, numero_beneficiarios: Number(register.numero_beneficiarios.value) });
       const file = photoInput.files[0];
       const foto = file ? { tipo: file.type, datos: await readBase64(file) } : undefined;

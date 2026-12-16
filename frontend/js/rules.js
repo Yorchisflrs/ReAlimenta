@@ -81,27 +81,6 @@
     if (district) district.innerHTML = districtOptions(event.target.value, '');
   });
 
-  function updateDonorFields(form, requirePhoto) {
-    const type = form.elements.namedItem('tipo_establecimiento');
-    const particular = type && !type.disabled && type.value === 'particular';
-    const ruc = form.querySelector('[data-business-ruc]');
-    if (ruc) {
-      ruc.hidden = type.disabled || particular;
-      const input = ruc.querySelector('input');
-      input.disabled = ruc.hidden;
-      input.required = !ruc.hidden;
-    }
-    const name = form.querySelector('[data-entity-label]');
-    if (name && type && !type.disabled) {
-      name.textContent = particular ? 'Nombre con el que donas' : 'Nombre de tu negocio';
-      form.elements.namedItem('entidad').placeholder = particular ? 'Ej. María Quispe' : 'Ej. Panadería San Juan';
-    }
-    const photo = form.elements.namedItem('foto_local');
-    if (photo) photo.required = requirePhoto && !particular;
-    const label = form.querySelector('[data-profile-photo-label]');
-    if (label) label.textContent = particular || !requirePhoto ? 'Foto de perfil (opcional)' : 'Foto de la fachada o del logo';
-  }
-
   // Botón de ojo junto a cada campo de contraseña para mostrarla u ocultarla.
   let passwordSequence = 0;
   function revealPasswords(root = document) {
@@ -123,5 +102,5 @@
   const start = () => { revealPasswords(); new MutationObserver(() => revealPasswords()).observe(document.body, { childList: true, subtree: true }); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 
-  window.REARules = { check, problem, provinceOptions, districtOptions, allDistrictOptions, revealPasswords, updateDonorFields };
+  window.REARules = { check, problem, provinceOptions, districtOptions, allDistrictOptions, revealPasswords };
 })();

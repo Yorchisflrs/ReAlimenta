@@ -209,8 +209,8 @@ authRouter.post('/register', async (req, res) => {
   if (req.body.acepta_datos !== true) fail(422, 'CONSENT_REQUIRED', 'Para registrarte, acepta el uso de tus datos personales.');
   requireTerms(req.body);
   const hash = await hashPassword(passwordInput(req.body.contrasena));
-  const foto = perfil.tipo_establecimiento === 'particular' && !req.body.foto ? null : await saveLocalPhoto(req.body.foto);
-  if (foto) perfil.foto_local = foto.relativePath;
+  const foto = await saveLocalPhoto(req.body.foto);
+  perfil.foto_local = foto.relativePath;
   let result;
   try {
     result = await transaction(async client => {
@@ -227,7 +227,7 @@ authRouter.post('/register', async (req, res) => {
     });
   } catch (error) {
     // Si el registro no se guarda, la foto del local no queda huérfana en la carpeta.
-    if (foto) await unlink(foto.destination).catch(cleanup => console.error('No se pudo eliminar la foto del local no registrada:', cleanup.message));
+    await unlink(foto.destination).catch(cleanup => console.error('No se pudo eliminar la foto del local no registrada:', cleanup.message));
     throw error;
   }
   entryFor(`registro:${req.ip}`).count++;
