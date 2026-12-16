@@ -3,6 +3,7 @@ import { promisify } from 'node:util';
 import { Router } from 'express';
 import { db, transaction, audit } from './db.js';
 import { config } from './config.js';
+import { notifyAdmins } from './notifications.js';
 import { sendEmailConfirmation } from './email-confirmation.js';
 import { requireTerms, TERMS } from './terms.js';
 import { isGoogleAdminEmail } from './google-admins.js';
@@ -221,6 +222,7 @@ authRouter.post('/register', async (req, res) => {
       await client.query(`INSERT INTO ${rol === 'donante' ? 'donantes' : 'organizaciones'} (id_usuario, ${entries.map(([key]) => key).join(', ')})
         VALUES (?, ${entries.map(() => '?').join(', ')})`, [user.insertId, ...entries.map(([, value]) => value)]);
       await audit(client, user.insertId, 'usuarios', user.insertId, 'registrar', { rol, estado_verificacion: 'pendiente', consentimiento_datos: true, acepta_terminos: true, version_terminos: TERMS.version });
+      await notifyAdmins(client, { titulo: 'Cuenta nueva por verificar', mensaje: nombre + ' completó el registro.', tipo: 'cuenta_nueva' });
       return { id_usuario: user.insertId, estado_verificacion: 'pendiente', message: 'Cuenta registrada. El perfil requiere verificación administrativa; puede iniciar sesión para consultar sus datos.' };
     });
   } catch (error) {

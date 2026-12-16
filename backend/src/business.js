@@ -7,7 +7,7 @@ import { requireAuth, requireRole, requireVerified, userFromRow, publicUser, can
 import { fail } from './errors.js';
 import { id, text, optionalText, number, date, donationInput, registrationProfile, registrationEmail, bool, phone, personName, words, optionalWords } from './validation.js';
 import { createTracking, custodySummaries } from './custody.js';
-import { notify } from './notifications.js';
+import { notify, notifyAdmins } from './notifications.js';
 import { attachPhotos, saveLocalPhoto, removeLocalPhoto, removeDonationFiles } from './photos.js';
 import { unlink } from 'node:fs/promises';
 import {
@@ -492,6 +492,7 @@ businessRouter.patch('/perfil', async (req, res) => {
       if (nombre !== req.user.nombre) await client.query('UPDATE usuarios SET nombres = ?, apellidos = NULL, telefono = ?, correo = ? WHERE id_usuario = ?', [nombre, telefono, correo, req.user.id_usuario]);
       else await client.query('UPDATE usuarios SET telefono = ?, correo = ? WHERE id_usuario = ?', [telefono, correo, req.user.id_usuario]);
       await audit(client, req.user.id_usuario, 'usuarios', req.user.id_usuario, 'editar_perfil', { ubicacion_actualizada: changedLocation, correo_actualizado: correo !== req.user.correo, foto_actualizada: Boolean(photo), ...(completingGoogle ? { acepta_terminos: true, version_terminos: TERMS.version } : {}) });
+      if (completingGoogle) await notifyAdmins(client, { titulo: 'Cuenta nueva por verificar', mensaje: nombre + ' completó el registro con Google.', tipo: 'cuenta_nueva' });
       const user = await userFromRow((await client.query('SELECT * FROM usuarios WHERE id_usuario = ?', [req.user.id_usuario])).rows[0], client);
       return { usuario: publicUser(user), perfil: await ownProfile(user, client) };
     });

@@ -12,14 +12,15 @@ import { requireAuth, requireRole, fullName } from './auth.js';
 import { fail } from './errors.js';
 import { id, text, optionalText } from './validation.js';
 import { RUC } from './puno.js';
-import { notify } from './notifications.js';
+import { notify, notifyAdmins } from './notifications.js';
 import { accountRows, lockedAccount } from './admin.js';
-import { parseVerificationCode, verificationCode, donationFromRow } from './mappers.js';
+import { parseVerificationCode, verificationCode, donationFromRow, parseDetail } from './mappers.js';
 
 export const VERIFICATION_STATES = ['pendiente', 'en_revision', 'verificado', 'rechazado'];
 const RESULT_NAMES = { pendiente: 'pendiente', en_revision: 'en revisión', verificado: 'verificada', rechazado: 'rechazada' };
 // Tipos de verificación que el administrador puede marcar (uno o varios).
 export const VERIFICATION_TYPES = ['Revisión de documentos', 'Consulta en registro oficial (RUNOC, RUOS o SUNAT)', 'Llamada o entrevista con la representante', 'Visita al local', 'Consulta a la municipalidad', 'Otra'];
+const EVIDENCE_TYPES = ['Identidad', 'Registro oficial o ficha RUC', 'Acta, licencia o constancia', 'Foto del local', 'Padrón u otro listado', 'Otro'];
 const profileTable = role => role === 'donante' ? 'donantes' : 'organizaciones';
 
 // ---------- Documentos ----------
@@ -58,9 +59,13 @@ async function storeDocument(req, ownerId, origin) {
   await writeFile(destination, req.body, { flag: 'wx' });
   try {
     return await transaction(async client => {
+      const { profile } = await lockedAccount(client, ownerId);
+      if (origin === 'cuenta' && !profile?.subsanacion_habilitada) fail(403, 'SUBSANATION_CLOSED', 'La cuenta ya no admite documentos adicionales.');
       const inserted = await client.query(`INSERT INTO verificacion_documentos (id_usuario, id_subido_por, origen, nombre_original, nombre_archivo, tipo_mime, tamano_bytes)
         VALUES (?, ?, ?, ?, ?, ?, ?)`, [ownerId, req.user.id_usuario, origin, original, filename, detected, req.body.length]);
       await audit(client, req.user.id_usuario, 'verificacion_documentos', inserted.insertId, 'adjuntar_documento', { id_usuario: ownerId, origen: origin, nombre: original, tipo: detected, tamano_bytes: req.body.length });
+      if (origin === 'cuenta') await notifyAdmins(client, { titulo: 'Se presentó documentación adicional',
+        mensaje: req.user.nombre + ' adjuntó ' + original + ' a su expediente.', tipo: 'verificacion_documento' });
       const row = (await client.query('SELECT d.*, u.nombres, u.apellidos FROM verificacion_documentos d LEFT JOIN usuarios u ON u.id_usuario = d.id_subido_por WHERE d.id_documento = ?', [inserted.insertId])).rows[0];
       return documentFromRow(row);
     }, { retries: 0 });
@@ -92,15 +97,32 @@ async function historyOf(userId, client = db) {
     id_verificacion: v.id_verificacion, fecha: v.fecha, administrador: fullName(v) || 'Administración', resultado: v.resultado, estado_anterior: v.estado_anterior,
     tipos: v.tipo_verificacion ? v.tipo_verificacion.split(' | ') : [], codigo_registro: v.codigo_registro || '', ruc: v.ruc || '',
     observaciones: v.observaciones || '', motivo: v.motivo || '', subsanable: v.subsanable === true || v.subsanable === 1,
-    documentos: documents.filter(d => d.id_verificacion === v.id_verificacion)
+    tipo_otro: v.tipo_otro || '',
+    documentos_tipos: parseDetail(v.documentos_tipos).tipos || [],
+    documento_otro: parseDetail(v.documentos_tipos).otro || '',
+    documentos_reutilizados: parseDetail(v.documentos_reutilizados).ids || [],
+    documentos: documents.filter(d => d.id_verificacion === v.id_verificacion || (parseDetail(v.documentos_reutilizados).ids || []).includes(d.id_documento))
   }));
 }
 
-// Registra una evaluación. La usan el formulario completo del expediente y el cambio rápido de estado.
+function choices(value, allowed, label) {
+  if (!Array.isArray(value) || !value.length || value.some(item => !allowed.includes(item)))
+    fail(422, 'EVALUATION_EVIDENCE_REQUIRED', label);
+  return [...new Set(value)];
+}
+
+// Registra la decisión y vincula documentos de esta cuenta dentro de la misma transacción.
 export async function evaluateAccount(client, admin, userId, body) {
   const resultado = String(body.resultado ?? body.estado ?? '');
   if (!VERIFICATION_STATES.includes(resultado)) fail(422, 'INVALID_VERIFICATION', 'Elige un resultado: pendiente, en revisión, verificada o rechazada.');
-  const tipos = (Array.isArray(body.tipos) ? body.tipos : []).map(String).filter(t => VERIFICATION_TYPES.includes(t));
+  const tipos = choices(body.tipos, VERIFICATION_TYPES, 'Marca al menos un tipo de verificación.');
+  const documentosTipos = choices(body.documentos_tipos, EVIDENCE_TYPES, 'Marca qué tipos de documentos adjuntas.');
+  const tipoOtro = tipos.includes('Otra') ? text(body.tipo_otro, 'otra verificación realizada', 3, 150) : null;
+  const documentoOtro = documentosTipos.includes('Otro') ? text(body.documento_otro, 'otro documento adjunto', 3, 150) : '';
+  const requestedIds = body.documentos_reutilizados ?? [];
+  if (!Array.isArray(requestedIds) || requestedIds.length > 30)
+    fail(422, 'EVALUATION_DOCUMENT_INVALID', 'Elige hasta 30 archivos de una evaluación anterior.');
+  const reused = [...new Set(requestedIds.map(id))];
   const observaciones = optionalText(body.observaciones, 'observaciones', 2500);
   const motivo = resultado === 'rechazado' ? text(body.motivo, 'motivo del rechazo', 10, 1000) : optionalText(body.motivo, 'motivo', 1000);
   const subsanable = resultado === 'rechazado' && body.subsanable === true;
@@ -109,6 +131,11 @@ export async function evaluateAccount(client, admin, userId, body) {
   // Una cuenta rechazada solo se vuelve a evaluar si se habilitó la subsanación.
   if (profile.estado_verificacion === 'rechazado' && resultado !== 'rechazado' && !(profile.subsanacion_habilitada === true || profile.subsanacion_habilitada === 1))
     fail(409, 'REEVALUATION_LOCKED', 'Esta cuenta fue rechazada. Para evaluarla de nuevo, primero habilita la presentación de documentación adicional.');
+  const documents = (await client.query('SELECT id_documento, id_verificacion FROM verificacion_documentos WHERE id_usuario = ? FOR UPDATE', [userId])).rows;
+  if (reused.some(number => !documents.some(doc => doc.id_verificacion && doc.id_documento === number)))
+    fail(422, 'EVALUATION_DOCUMENT_INVALID', 'Solo se pueden reutilizar archivos de evaluaciones anteriores de esta cuenta.');
+  if (!reused.length && !documents.some(doc => !doc.id_verificacion))
+    fail(422, 'EVALUATION_DOCUMENT_REQUIRED', 'Adjunta al menos un archivo o reutiliza uno del historial.');
   const table = profileTable(user.rol), sets = ['estado_verificacion = ?', 'subsanacion_habilitada = ?'], values = [resultado, subsanable ? 1 : 0];
   let code = null, ruc = null;
   if (user.rol === 'organizacion' && body.codigo_registro !== undefined) {
@@ -119,16 +146,16 @@ export async function evaluateAccount(client, admin, userId, body) {
   if (user.rol === 'donante' && body.ruc !== undefined && body.ruc !== '') {
     ruc = String(body.ruc).trim();
     if (!new RegExp(RUC).test(ruc)) fail(422, 'INVALID_RUC', 'El RUC debe tener exactamente 11 números.');
-    sets.push('ruc = ?'); values.push(ruc);
+    sets.push('ruc = ?', 'tipo_establecimiento = ?'); values.push(ruc, 'negocio');
   }
   await client.query(`UPDATE ${table} SET ${sets.join(', ')} WHERE id_usuario = ?`, [...values, userId]);
   if (resultado === 'verificado' && user.estado === 'pendiente') await client.query("UPDATE usuarios SET estado = 'activo' WHERE id_usuario = ?", [userId]);
-  const created = await client.query(`INSERT INTO verificaciones (id_usuario, id_administrador, tipo_verificacion, resultado, estado_anterior, codigo_registro, ruc, observaciones, motivo, subsanable)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [userId, admin.id_usuario, tipos.join(' | ') || null, resultado, profile.estado_verificacion,
+  const created = await client.query(`INSERT INTO verificaciones (id_usuario, id_administrador, tipo_verificacion, tipo_otro, documentos_tipos, documentos_reutilizados, resultado, estado_anterior, codigo_registro, ruc, observaciones, motivo, subsanable)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [userId, admin.id_usuario, tipos.join(' | '), tipoOtro, JSON.stringify({ tipos: documentosTipos, otro: documentoOtro }), JSON.stringify({ ids: reused }), resultado, profile.estado_verificacion,
     user.rol === 'organizacion' ? (code ?? profile.codigo_registro ?? null) : null, user.rol === 'donante' ? (ruc ?? profile.ruc ?? null) : null, observaciones || null, motivo || null, subsanable ? 1 : 0]);
   // Los documentos adjuntados desde la evaluación anterior quedan ligados a esta.
   const attached = await client.query('UPDATE verificacion_documentos SET id_verificacion = ? WHERE id_usuario = ? AND id_verificacion IS NULL', [created.insertId, userId]);
-  await audit(client, admin.id_usuario, 'usuarios', userId, 'cambiar_verificacion', { estado_anterior: profile.estado_verificacion, estado: resultado, motivo: motivo || null, tipos, id_verificacion: created.insertId, documentos: attached.affectedRows, subsanable });
+  await audit(client, admin.id_usuario, 'usuarios', userId, 'cambiar_verificacion', { estado_anterior: profile.estado_verificacion, estado: resultado, motivo: motivo || null, tipos, id_verificacion: created.insertId, documentos: attached.affectedRows, reutilizados: reused, subsanable });
   const messages = {
     pendiente: 'Tu cuenta volvió a quedar pendiente de verificación.',
     en_revision: 'Estamos revisando los datos de tu cuenta. Te avisaremos cuando termine la revisión.',
@@ -148,7 +175,7 @@ verificationRouter.get('/admin/cuentas/:id/expediente', async (req, res) => {
   const userId = id(req.params.id);
   const [cuenta] = await accountRows('AND u.id_usuario = ?', [userId]);
   if (!cuenta) fail(404, 'ACCOUNT_NOT_FOUND', 'No se encontró la cuenta.');
-  res.json({ data: { cuenta, historial: await historyOf(userId), documentos: await documentsOf(userId), tipos: VERIFICATION_TYPES } });
+  res.json({ data: { cuenta, historial: await historyOf(userId), documentos: await documentsOf(userId), tipos: VERIFICATION_TYPES, documentos_tipos: EVIDENCE_TYPES } });
 });
 verificationRouter.post('/admin/cuentas/:id/evaluacion', async (req, res) => {
   const userId = id(req.params.id);
@@ -156,16 +183,8 @@ verificationRouter.post('/admin/cuentas/:id/evaluacion', async (req, res) => {
   const [cuenta] = await accountRows('AND u.id_usuario = ?', [userId]);
   res.status(201).json({ data: { cuenta, historial: await historyOf(userId) } });
 });
-// Cambio rápido de estado desde la lista de cuentas (se registra igual en el historial).
-verificationRouter.post('/admin/cuentas/:id/verificacion', async (req, res) => {
-  const userId = id(req.params.id);
-  await transaction(client => evaluateAccount(client, req.user, userId, { resultado: req.body.estado, motivo: req.body.motivo, observaciones: req.body.observaciones }));
-  const [cuenta] = await accountRows('AND u.id_usuario = ?', [userId]);
-  res.json({ data: cuenta });
-});
 verificationRouter.post('/admin/cuentas/:id/documentos', uploadGuard, rawDocument, async (req, res) => {
   const userId = id(req.params.id);
-  await transaction(client => lockedAccount(client, userId));
   res.status(201).json({ data: await storeDocument(req, userId, 'administrador') });
 });
 // Solo se quita un documento que todavía no forma parte de una evaluación registrada.
@@ -214,8 +233,6 @@ verificationRouter.post('/verificacion/documentos', requireAuth, requireRole('do
   next();
 }, uploadGuard, rawDocument, async (req, res) => {
   const document = await storeDocument(req, req.user.id_usuario, 'cuenta');
-  const admins = (await db.query("SELECT id_usuario FROM usuarios WHERE rol = 'administrador' AND estado = 'activo'")).rows.map(row => row.id_usuario);
-  await notify(db, admins, { titulo: 'Se presentó documentación adicional', mensaje: `${req.user.perfil?.nombre_establecimiento || req.user.perfil?.nombre || req.user.nombre} subió "${document.nombre}" para una nueva evaluación.`, tipo: 'verificacion_documento' });
   res.status(201).json({ data: document });
 });
 
@@ -248,8 +265,8 @@ verificationRouter.get('/verificacion/codigo/:codigo', requireAuth, async (req, 
     const d = donationFromRow(row, row);
     const assigned = (await db.query(`SELECT o.nombre, e.estado AS entrega FROM asignaciones a JOIN solicitudes s ON s.id_solicitud = a.id_solicitud
       JOIN organizaciones o ON o.id_organizacion = s.id_organizacion LEFT JOIN entregas e ON e.id_donacion = a.id_donacion WHERE a.id_donacion = ?`, [row.id_donacion])).rows[0];
-    return res.json({ data: { tipo: 'donacion', codigo: parsed.code, numero: row.id_donacion, titulo: `Donación #${row.id_donacion}: ${d.alimento}`, estado: STATUS_TEXT[row.estado] || row.estado,
-      detalles: [['Alimento', `${d.alimento} (${d.categoria})`], ['Cantidad', `${d.cantidad} ${d.unidad}`], ['Donante', row.nombre_establecimiento], ['Distrito', row.distrito || ''], ['Publicada', d.fecha_creacion], ['Se puede recoger hasta', d.fecha_limite_recojo], ['Asignada a', assigned?.nombre || 'Todavía no se asigna'], ['Recojo', assigned?.entrega ? ({ pendiente: 'Por recoger', en_recojo: 'Recogido', confirmada: 'Recibido', con_incidencia: 'Recibido con problemas' })[assigned.entrega] || assigned.entrega : 'Sin recojo']],
+    return res.json({ data: { tipo: 'donacion', codigo: parsed.code, numero: row.id_donacion, titulo: `Donación #${row.id_donacion}: ${d.alimento}`, estado: STATUS_TEXT[row.estado] || row.estado, estado_actual: row.estado,
+      detalles: [['Alimento', `${d.alimento} (${d.categoria})`], ['Cantidad', `${d.cantidad} ${d.unidad}`], ['Donante', row.nombre_establecimiento], ['Distrito de recojo', d.distrito || ''], ['Publicada', d.fecha_creacion], ['Se puede recoger hasta', d.fecha_limite_recojo], ['Asignada a', assigned?.nombre || 'Todavía no se asigna'], ['Recojo', assigned?.entrega ? ({ pendiente: 'Por recoger', en_recojo: 'Recogido', confirmada: 'Recibido', con_incidencia: 'Recibido con problemas' })[assigned.entrega] || assigned.entrega : 'Sin recojo']],
       id_donacion: row.id_donacion } });
   }
   const row = (await db.query(`SELECT s.*, d.nombre_alimento, d.cantidad AS cantidad_donacion, d.unidad, d.id_donante, dt.nombre_establecimiento, dt.id_usuario AS donante_usuario,
@@ -258,7 +275,7 @@ verificationRouter.get('/verificacion/codigo/:codigo', requireAuth, async (req, 
     JOIN organizaciones o ON o.id_organizacion = s.id_organizacion LEFT JOIN entregas e ON e.id_solicitud = s.id_solicitud WHERE s.id_solicitud = ?`, [parsed.id])).rows[0];
   if (!row || verificationCode('S', row.id_solicitud, row.fecha_solicitud) !== parsed.code) notFound();
   if (!(user.rol === 'administrador' || [row.donante_usuario, row.organizacion_usuario].includes(user.id_usuario))) notFound();
-  res.json({ data: { tipo: 'solicitud', codigo: parsed.code, numero: row.id_solicitud, titulo: `Solicitud #${row.id_solicitud}: ${row.nombre_alimento}`, estado: STATUS_TEXT[row.estado] || row.estado,
+  res.json({ data: { tipo: 'solicitud', codigo: parsed.code, numero: row.id_solicitud, titulo: `Solicitud #${row.id_solicitud}: ${row.nombre_alimento}`, estado: STATUS_TEXT[row.estado] || row.estado, estado_actual: row.entrega && ['confirmada', 'con_incidencia'].includes(row.entrega) ? 'finalizada' : row.estado,
     detalles: [['Donación', `#${row.id_donacion} · ${row.nombre_alimento} (${row.cantidad_donacion} ${row.unidad})`], ['Beneficiaria', row.organizacion], ['Donante', row.nombre_establecimiento], ['Quién recoge', row.responsable_recojo || ''], ['Registrada', row.fecha_solicitud], ['Hora propuesta', row.fecha_recojo_propuesta], ['Tiempo para llegar', row.tiempo_llegada_min ? `${row.tiempo_llegada_min} min` : 'No indicado'], ['Recojo', row.entrega ? ({ pendiente: 'Por recoger', en_recojo: 'Recogido', confirmada: 'Recibido', con_incidencia: 'Recibido con problemas' })[row.entrega] || row.entrega : row.estado === 'aceptada' ? 'Por recoger' : 'Sin recojo']],
     id_donacion: row.id_donacion } });
 });

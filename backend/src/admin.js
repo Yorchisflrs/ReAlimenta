@@ -149,6 +149,7 @@ adminRouter.delete('/admin/cuentas/:id', async (req, res) => {
     await client.query('UPDATE verificaciones SET id_administrador = NULL WHERE id_administrador = ?', [userId]);
     await client.query('UPDATE verificacion_documentos SET id_subido_por = NULL WHERE id_subido_por = ?', [userId]);
     await client.query('DELETE FROM notificaciones WHERE id_usuario = ?', [userId]);
+    if (user.rol === 'organizacion' && profile) await client.query('DELETE FROM evaluaciones_ruta WHERE id_organizacion = ?', [profile.id_organizacion]);
     if (profile) await client.query(`DELETE FROM ${profileTable(user.rol)} WHERE id_usuario = ?`, [userId]);
     await client.query('UPDATE seguimientos SET id_usuario = NULL WHERE id_usuario = ?', [userId]);
     await client.query('UPDATE incidencias SET id_usuario = NULL WHERE id_usuario = ?', [userId]);
@@ -170,11 +171,17 @@ adminRouter.patch('/admin/cuentas/:id/datos', async (req, res) => {
     const nombre = personName(req.body.nombre ?? fullName(user), 'nombre');
     const telefono = phone(req.body.telefono ?? user.telefono ?? '');
     const correo = req.body.correo == null || req.body.correo === user.correo ? user.correo : registrationEmail(req.body.correo);
+    if (correo !== user.correo && user.google_sub) fail(409, 'GOOGLE_EMAIL_LOCKED', 'El correo de una cuenta vinculada a Google se conserva.');
     if (correo !== user.correo && isDemoEmail(user.correo)) fail(409, 'DEMO_EMAIL_LOCKED', 'El correo de una cuenta de prueba no se puede cambiar.');
     if (correo !== user.correo && (await client.query('SELECT 1 FROM usuarios WHERE correo = ? AND id_usuario <> ?', [correo, userId])).rowCount) fail(409, 'EMAIL_IN_USE', 'Ya existe otra cuenta con este correo.');
-    const next = registrationProfile({ nombre, perfil: { ...current, ...(req.body.perfil || {}) } }, user.rol, true, { tipo_organizacion: current?.tipo_organizacion });
+    const next = registrationProfile({ nombre, perfil: { ...current, tipo_establecimiento: undefined, ...(req.body.perfil || {}) } }, user.rol, true, { tipo_organizacion: current?.tipo_organizacion, ruc: current?.ruc });
     const entries = Object.entries(next);
     await client.query(`UPDATE ${user.rol === 'donante' ? 'donantes' : 'organizaciones'} SET ${entries.map(([key]) => `${key} = ?`).join(', ')} WHERE id_usuario = ?`, [...entries.map(([, v]) => v), userId]);
+    if (correo !== user.correo) {
+      await client.query('UPDATE usuarios SET correo_verificado_en = NULL WHERE id_usuario = ?', [userId]);
+      await client.query('DELETE FROM confirmaciones_correo WHERE id_usuario = ?', [userId]);
+      await client.query('DELETE FROM recuperacion_contrasenas WHERE id_usuario = ?', [userId]);
+    }
     await client.query('UPDATE usuarios SET nombres = ?, apellidos = NULL, telefono = ?, correo = ? WHERE id_usuario = ?', [nombre, telefono, correo, userId]);
     const changed = Object.keys(req.body.perfil || {}).concat(['nombre', 'telefono', 'correo'].filter(key => req.body[key] !== undefined));
     await audit(client, req.user.id_usuario, 'usuarios', userId, 'editar_cuenta_admin', { campos: changed });
@@ -307,16 +314,16 @@ adminRouter.get('/admin/reportes', async (req, res) => {
   const range = period(req.query);
   const created = between('d.fecha_creacion', range), closed = between('e.fecha_confirmacion', range);
   const count = rows => Object.fromEntries(rows.map(r => [r.clave, Number(r.total)]));
-  const donaciones = count((await db.query(`SELECT d.estado AS clave, COUNT(*) AS total FROM donaciones d WHERE ${created.sql} GROUP BY d.estado`, created.params)).rows);
+  const donaciones = count((await db.query(`SELECT d.estado AS clave, COUNT(*) AS total FROM donaciones d WHERE d.borrador = 0 AND ${created.sql} GROUP BY d.estado`, created.params)).rows);
   const solicitudes = count((await db.query(`SELECT s.estado AS clave, COUNT(*) AS total FROM solicitudes s WHERE ${between('s.fecha_solicitud', range).sql} GROUP BY s.estado`, between('s.fecha_solicitud', range).params)).rows);
-  const deliveredWhere = `e.estado IN ('confirmada','con_incidencia') AND ${closed.sql}`;
-  const entregas = (await db.query(`SELECT e.fecha_confirmacion, e.estado AS resultado, d.id_donacion, d.nombre_alimento, d.categoria, d.cantidad, d.unidad, dt.nombre_establecimiento, dt.distrito,
+  const deliveredWhere = `e.estado IN ('confirmada','con_incidencia') AND d.borrador = 0 AND ${closed.sql}`;
+  const entregas = (await db.query(`SELECT e.fecha_confirmacion, e.estado AS resultado, d.id_donacion, d.nombre_alimento, d.categoria, d.cantidad, d.unidad, dt.nombre_establecimiento, COALESCE(d.distrito_recojo, dt.distrito) AS distrito,
       o.nombre AS beneficiaria, o.id_organizacion, o.numero_beneficiarios
     FROM entregas e JOIN donaciones d ON d.id_donacion = e.id_donacion JOIN donantes dt ON dt.id_donante = d.id_donante
     JOIN solicitudes s ON s.id_solicitud = e.id_solicitud JOIN organizaciones o ON o.id_organizacion = s.id_organizacion
     WHERE ${deliveredWhere} ORDER BY e.fecha_confirmacion DESC LIMIT 1000`, closed.params)).rows;
-  const sum = (key, list) => Object.values(list.reduce((acc, row) => { const k = row[key] || 'Sin dato'; (acc[k] ||= { clave: k, entregas: 0 }).entregas++; return acc; }, {})).sort((a, b) => b.entregas - a.entregas);
-  const porUnidad = Object.values(entregas.reduce((acc, row) => { (acc[row.unidad] ||= { unidad: row.unidad, cantidad: 0, entregas: 0 }); acc[row.unidad].cantidad += Number(row.cantidad); acc[row.unidad].entregas++; return acc; }, {}))
+  const sum = (key, list) => Object.values(list.reduce((acc, row) => { const k = row[key] || 'Sin dato'; (acc[k] ||= { clave: k, entregas: 0 }).entregas++; return acc; }, Object.create(null))).sort((a, b) => b.entregas - a.entregas);
+  const porUnidad = Object.values(entregas.reduce((acc, row) => { (acc[row.unidad] ||= { unidad: row.unidad, cantidad: 0, entregas: 0 }); acc[row.unidad].cantidad += Number(row.cantidad); acc[row.unidad].entregas++; return acc; }, Object.create(null)))
     .map(row => ({ ...row, cantidad: Math.round(row.cantidad * 100) / 100 })).sort((a, b) => b.entregas - a.entregas);
   // Estimación: suma de las personas que declaró atender cada beneficiaria que recibió al menos una donación.
   const people = [...new Map(entregas.map(row => [row.id_organizacion, Number(row.numero_beneficiarios) || 0])).values()].reduce((a, b) => a + b, 0);

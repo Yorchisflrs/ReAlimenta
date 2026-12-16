@@ -40,9 +40,6 @@
     return `<article class="mvp-panel admin-account-card"><div class="request-card-header">${p.foto_url ? `<button type="button" class="admin-photo" data-admin-action="photo" data-id="${a.id_usuario}" aria-label="Ver la foto del local de ${e(entity)}"><img src="${e(p.foto_url)}" alt="" loading="lazy"></button>` : '<span class="profile-photo md"><span><i class="fa-solid fa-store"></i></span></span>'}<div><span class="section-kicker">${e(ROLES[a.rol])} · CUENTA #${a.id_usuario}${a.es_demostracion ? ' · PRUEBA' : ''}</span><h2>${e(entity)}</h2><small class="request-entity-note">Registrada ${ctx.date(a.fecha_registro)}</small></div><div class="admin-badges">${tag(VERIFICATION[a.estado_verificacion] || a.estado_verificacion, vTone)}${tag(ACCOUNT[a.estado] || a.estado, a.estado === 'suspendido' ? 'cancelada' : a.estado === 'activo' ? 'disponible' : 'pendiente')}</div></div>${pairs(facts)}${decision}<div class="request-card-actions">${actions.join('')}</div></article>`;
   }
   const account = id => accounts.find(a => String(a.id_usuario) === String(id));
-  function verifyDialog(a) {
-    ctx.openDialog(`Verificación de ${a.perfil?.nombre_establecimiento || a.perfil?.nombre || a.nombre}`, `<form id="admin-verify-form" data-id="${a.id_usuario}"><p class="dialog-intro">Revisa el DNI${a.rol === 'donante' ? ', el RUC' : ''} y la foto del local antes de decidir. Avisaremos a la cuenta con el motivo que escribas.</p><label>Nuevo estado<select class="form-control" name="estado" required>${Object.entries(VERIFICATION).map(([k, v]) => `<option value="${k}" ${a.estado_verificacion === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label><label>Motivo <small>(obligatorio si se rechaza)</small><textarea class="form-control" name="motivo" maxlength="1000" placeholder="Ej. El RUC no corresponde al nombre del negocio."></textarea></label><div class="mvp-message error" data-admin-form-error tabindex="-1" hidden></div><div class="dialog-actions">${button('Volver', 'close')}<button class="btn btn-primary" type="submit">Guardar</button></div></form>`);
-  }
   function suspendDialog(a) {
     ctx.openDialog('Desactivar cuenta', `<form id="admin-suspend-form" data-id="${a.id_usuario}"><p class="dialog-intro">La cuenta no podrá entrar, pero se conservan sus datos, documentos e historial. ${a.rol === 'donante' ? 'Sus donaciones sin recoger se cancelarán' : 'Sus solicitudes pendientes se cancelarán y sus recojos aceptados sin recoger se anularán'}, y avisaremos a la otra parte. El historial se conserva.</p><label>Motivo justificado<textarea class="form-control" name="motivo" required minlength="10" maxlength="1000" placeholder="Ej. Publicó alimentos vencidos en dos ocasiones."></textarea></label><div class="mvp-message error" data-admin-form-error tabindex="-1" hidden></div><div class="dialog-actions">${button('Volver', 'close')}<button class="btn btn-danger" type="submit">Desactivar cuenta</button></div></form>`);
   }
@@ -72,22 +69,35 @@
   function openFile(userId) { fileAccountId = Number(userId); return ctx.navigate('expediente'); }
   async function renderFile() {
     if (!fileAccountId) { await ctx.navigate('cuentas'); return; }
-    file = (await REA.request(`/api/admin/cuentas/${fileAccountId}/expediente`)).data;
+    const accountId = fileAccountId;
+    const result = await REA.request(`/api/admin/cuentas/${accountId}/expediente`);
+    if (ctx.current() !== 'expediente' || accountId !== fileAccountId) return;
+    file = result.data;
     const a = file.cuenta, p = a.perfil || {}, donor = a.rol === 'donante', k = donor ? 'donante' : kind(p.tipo_organizacion);
     const entity = p.nombre_establecimiento || p.nombre || a.nombre;
-    const pending = file.documentos.filter(d => !d.id_verificacion);
     const locked = a.estado_verificacion === 'rechazado' && !p.subsanacion_habilitada;
     const registered = donor
       ? [['Negocio', entity], ['RUC registrado', p.ruc], ['Representante', a.nombre], ['DNI del representante', p.dni_representante], ['Celular', a.telefono], ['Correo', a.correo], ['Dirección', [p.direccion, p.referencia && `Ref.: ${p.referencia}`, p.distrito].filter(Boolean).join(' · ')], ['Registrada', ctx.date(a.fecha_registro)]]
       : [['Entidad', entity], ['Tipo', p.tipo_organizacion], ['Personas que atiende', p.numero_beneficiarios], ['Representante', a.nombre], ['DNI del representante', p.dni_representante], ['Celular', a.telefono], ['Correo', a.correo], ['Dirección', [p.direccion, p.referencia && `Ref.: ${p.referencia}`, p.distrito].filter(Boolean).join(' · ')], ['Registrada', ctx.date(a.fecha_registro)]];
-    const history = file.historial.map(v => `<li class="file-entry"><div class="card-title-row"><span><strong>${ctx.date(v.fecha)}</strong> · ${e(v.administrador)}</span>${tag(RESULT[v.resultado] || v.resultado, RESULT_TONE[v.resultado] || 'pendiente')}</div>${v.tipos.length ? `<p><strong>Verificación realizada:</strong> ${e(v.tipos.join(', '))}</p>` : ''}${v.codigo_registro ? `<p><strong>Código de registro:</strong> ${e(v.codigo_registro)}</p>` : ''}${v.ruc ? `<p><strong>RUC:</strong> ${e(v.ruc)}</p>` : ''}${v.observaciones ? `<p><strong>${v.resultado === 'subsanacion_habilitada' ? 'Qué debe presentar' : 'Observaciones'}:</strong> ${e(v.observaciones)}</p>` : ''}${v.motivo ? `<p><strong>Motivo:</strong> ${e(v.motivo)}</p>` : ''}${v.resultado === 'rechazado' ? `<p class="small-muted">${v.subsanable ? 'Rechazo subsanable: se habilitó presentar documentación adicional.' : 'Rechazo no subsanable.'}</p>` : ''}${v.documentos.length ? `<ul class="document-list">${v.documentos.map(d => `<li>${docLink(d)}<small>${d.origen === 'cuenta' ? 'Presentado por la cuenta' : `Adjuntado por ${e(d.subido_por || 'administración')}`}</small></li>`).join('')}</ul>` : ''}</li>`).join('');
+    const evaluationButtons = v => v.resultado === 'subsanacion_habilitada' ? '' : '<div class="notice-actions">' +
+      (locked ? '' : button('Partir de esta evaluación', 'reuse-evaluation', v.id_verificacion)) +
+      button('Descargar ficha PDF', 'evaluation-pdf', v.id_verificacion) + '</div>';
+    const history = file.historial.map(v => `<li class="file-entry"><div class="card-title-row"><span><strong>${ctx.date(v.fecha)}</strong> · ${e(v.administrador)}</span>${tag(RESULT[v.resultado] || v.resultado, RESULT_TONE[v.resultado] || 'pendiente')}</div>${v.tipos.length ? `<p><strong>Verificación realizada:</strong> ${e([...v.tipos, v.tipo_otro].filter(Boolean).join(', '))}</p>` : ''}${v.codigo_registro ? `<p><strong>Código de registro:</strong> ${e(v.codigo_registro)}</p>` : ''}${v.ruc ? `<p><strong>RUC:</strong> ${e(v.ruc)}</p>` : ''}${v.observaciones ? `<p><strong>${v.resultado === 'subsanacion_habilitada' ? 'Qué debe presentar' : 'Observaciones'}:</strong> ${e(v.observaciones)}</p>` : ''}${v.motivo ? `<p><strong>Motivo:</strong> ${e(v.motivo)}</p>` : ''}${v.resultado === 'rechazado' ? `<p class="small-muted">${v.subsanable ? 'Rechazo subsanable: se habilitó presentar documentación adicional.' : 'Rechazo no subsanable.'}</p>` : ''}${v.documentos_tipos.length ? `<p><strong>Documentación:</strong> ${e([...v.documentos_tipos, v.documento_otro].filter(Boolean).join(', '))}</p>` : ''}${v.documentos.length ? `<ul class="document-list">${v.documentos.map(d => `<li>${docLink(d)}<small>${v.documentos_reutilizados.includes(d.id_documento) ? 'Reutilizado del historial' : d.origen === 'cuenta' ? 'Presentado por la cuenta' : `Adjuntado por ${e(d.subido_por || 'administración')}`}</small></li>`).join('')}</ul>` : ''}${evaluationButtons(v)}</li>`).join('');
     ctx.setContent(`${ctx.heading(`Expediente: ${entity}`, 'Lo completa solo administración. El registro de la cuenta no cambia; aquí se documenta su verificación.', button('<i class="fa-solid fa-arrow-left"></i> Volver a cuentas', 'back-accounts'))}
       <div class="file-layout"><div class="file-main">
         <section class="mvp-panel"><div class="card-title-row"><h2>Datos que registró la cuenta</h2><div class="admin-badges">${tag(VERIFICATION[a.estado_verificacion] || a.estado_verificacion, RESULT_TONE[a.estado_verificacion] || 'pendiente')}${tag(ACCOUNT[a.estado] || a.estado, a.estado === 'suspendido' ? 'cancelada' : a.estado === 'activo' ? 'disponible' : 'pendiente')}</div></div>${pairs(registered)}${p.foto_url ? `<img class="file-photo" src="${e(p.foto_url)}" alt="Foto del local de ${e(entity)}">` : ''}</section>
         <form id="admin-evaluation-form" class="mvp-panel file-form" data-id="${a.id_usuario}"><h2>Nueva evaluación</h2>${locked ? `<div class="mvp-message warning"><i class="fa-solid fa-lock"></i> La cuenta fue rechazada. Para evaluarla de nuevo, habilita primero la presentación de documentación adicional.</div>${button('<i class="fa-solid fa-folder-plus"></i> Habilitar nueva evaluación', 'enable-subsanation', a.id_usuario, 'btn-primary')}` : `
           ${donor ? `<label>RUC<input class="form-control" name="ruc" value="${e(p.ruc || '')}" inputmode="numeric" minlength="11" maxlength="11" placeholder="Ej. 20123456789"><small class="field-hint">Es el RUC que registró el donante. Corrígelo si la ficha RUC muestra otro número.</small></label>` : `<label>Código de registro <small>(opcional)</small><input class="form-control" name="codigo_registro" value="${e(p.codigo_registro || '')}" maxlength="50" placeholder="Ej. RUNOC-2026-0451"><small class="field-hint">${CODE_HINT[k]}</small></label>`}
-          <div class="file-docs"><span class="file-label">Documentación de respaldo</span><small class="field-hint">${DOCS_HINT[k]} Son referencias para orientar la evaluación, no una lista de requisitos obligatorios.</small><label class="btn btn-secondary file-upload"><i class="fa-solid fa-paperclip"></i> Adjuntar archivos<input type="file" data-admin-documents multiple accept="application/pdf,image/jpeg,image/png,image/webp" hidden></label><small class="field-hint">PDF, JPG, PNG o WebP, hasta 10 MB cada uno. Se guardan con esta evaluación.</small><ul class="document-list">${pending.map(d => `<li>${docLink(d)}<small>${d.origen === 'cuenta' ? 'Presentado por la cuenta' : 'Por registrar'}</small>${d.origen === 'cuenta' ? '' : button('<i class="fa-solid fa-xmark"></i>', 'remove-document', d.id_documento, 'btn-icon btn-danger-outline')}</li>`).join('') || '<li class="small-muted">Todavía no hay documentos para esta evaluación.</li>'}</ul></div>
-          <fieldset class="file-types"><legend>Tipo de verificación realizada</legend>${file.tipos.map(t => `<label class="check-row"><input type="checkbox" name="tipos" value="${e(t)}"><span>${e(t)}</span></label>`).join('')}</fieldset>
+          <div class="file-docs"><span class="file-label">Documentación de respaldo</span>
+            <p class="field-hint">${DOCS_HINT[k]} Adjunta al menos un archivo o reutiliza uno del historial.</p>
+            ${button('Adjuntar archivos', 'attach-document')}
+            <input type="file" data-admin-documents multiple accept="application/pdf,image/jpeg,image/png,image/webp" hidden>
+            <small class="field-hint">PDF, JPG, PNG o WebP de hasta 10 MB.</small>
+            <ul class="document-list" data-pending-evidence></ul>
+            <fieldset class="file-types" data-reused-evidence hidden><legend>Archivos de la evaluación anterior</legend><div data-reused-options></div></fieldset>
+          </div>
+          <fieldset class="file-types"><legend>Qué documentos adjuntas</legend>${verificationOptions(file.documentos_tipos, 'documentos_tipos')}<label data-other-field hidden>Especifica el documento<input class="form-control" name="documento_otro" maxlength="150" minlength="3"></label></fieldset>
+          <fieldset class="file-types"><legend>Tipo de verificación realizada</legend>${verificationOptions(file.tipos, 'tipos')}<label data-other-field hidden>Especifica la verificación<input class="form-control" name="tipo_otro" maxlength="150" minlength="3"></label></fieldset>
           <label>Resultado<select class="form-control" name="resultado" required><option value="en_revision">En revisión (falta información)</option><option value="verificado">Verificada: la evaluación es conforme</option><option value="rechazado">Rechazada: no se acreditó o hay inconsistencias</option></select></label>
           <label>Observaciones<textarea class="form-control" name="observaciones" maxlength="2500" placeholder="Ej. Se revisó el acta de constitución y se llamó a la presidenta."></textarea></label>
           <div data-rejection hidden><label>Motivo del rechazo<textarea class="form-control" name="motivo" minlength="10" maxlength="1000" placeholder="Ej. El código RUOS no corresponde a esta organización."></textarea><small class="field-hint">Se comunica a la cuenta.</small></label><label class="check-row"><input type="checkbox" name="subsanable"><span><strong>El rechazo es subsanable</strong>Permitir que presente documentación adicional para una nueva evaluación.</span></label></div>
@@ -95,7 +105,46 @@
       </div><aside class="file-side"><section class="mvp-panel"><h2>Historial de verificación</h2>${history ? `<ol class="file-history">${history}</ol>` : '<p class="small-muted">Todavía no hay evaluaciones registradas.</p>'}</section>
         <section class="mvp-panel"><h2>Acceso a la cuenta</h2><p class="small-muted">Desactivar retira el acceso pero conserva los datos, documentos e historial. No se elimina nada.</p>${a.estado === 'suspendido' ? button('<i class="fa-solid fa-user-plus"></i> Reactivar cuenta', 'reactivate', a.id_usuario) : button('<i class="fa-solid fa-user-slash"></i> Desactivar cuenta', 'suspend', a.id_usuario, 'btn-danger-outline')}</section></aside></div>`, 'Expediente de verificación');
     const form = $('#admin-evaluation-form');
-    form?.resultado?.addEventListener('change', () => { const rejected = form.resultado.value === 'rechazado'; $('[data-rejection]').hidden = !rejected; form.motivo.required = rejected; });
+    if (form?.resultado) {
+      paintEvidence();
+      form.addEventListener('change', () => updateEvidenceRequirements(form));
+    }
+  }
+  const verificationOptions = (choices, name) => choices.map(choice =>
+    `<label class="check-row"><input type="checkbox" name="${name}" value="${e(choice)}"><span>${e(choice)}</span></label>`).join('');
+  function paintEvidence() {
+    const list = $('[data-pending-evidence]');
+    if (!list) return;
+    list.innerHTML = file.documentos.filter(d => !d.id_verificacion).map(d =>
+      `<li>${docLink(d)}<small>${d.origen === 'cuenta' ? 'Presentado por la cuenta' : 'Por registrar'}</small>${d.origen === 'cuenta' ? '' : button('Quitar archivo', 'remove-document', d.id_documento)}</li>`
+    ).join('') || '<li class="small-muted">Todavía no hay archivos nuevos.</li>';
+  }
+  function updateEvidenceRequirements(form) {
+    const rejected = form.resultado.value === 'rechazado';
+    form.querySelector('[data-rejection]').hidden = !rejected;
+    form.motivo.required = rejected;
+    for (const [name, condition, field] of [['tipos', 'Otra', form.tipo_otro], ['documentos_tipos', 'Otro', form.documento_otro]]) {
+      const checked = Boolean(form.querySelector(`[name="${name}"][value="${condition}"]:checked`));
+      field.closest('[data-other-field]').hidden = !checked;
+      field.required = checked;
+      field.disabled = !checked;
+    }
+  }
+  function reuseEvaluation(previous) {
+    const form = $('#admin-evaluation-form');
+    if (!form?.resultado) return;
+    for (const [name, value] of [['ruc', previous.ruc], ['codigo_registro', previous.codigo_registro], ['observaciones', previous.observaciones],
+      ['tipo_otro', previous.tipo_otro], ['documento_otro', previous.documento_otro]]) {
+      if (form.elements.namedItem(name)) form.elements.namedItem(name).value = value;
+    }
+    for (const name of ['tipos', 'documentos_tipos'])
+      form.querySelectorAll(`[name="${name}"]`).forEach(input => { input.checked = previous[name].includes(input.value); });
+    const reused = form.querySelector('[data-reused-evidence]');
+    reused.hidden = !previous.documentos.length;
+    reused.querySelector('[data-reused-options]').innerHTML = previous.documentos.map(d =>
+      `<label class="check-row"><input type="checkbox" name="documentos_reutilizados" value="${d.id_documento}" checked><span>${e(d.nombre)}</span></label>`).join('');
+    updateEvidenceRequirements(form);
+    form.resultado.focus();
   }
   function accountDialog(a) {
     const p = a.perfil || {}, donor = a.rol === 'donante';
@@ -168,11 +217,25 @@
     const a = el.dataset.adminAction, id = el.dataset.id; el.disabled = true;
     try {
       if (a === 'refresh-accounts') await renderAccounts();
-      else if (a === 'verify') verifyDialog(account(id));
       else if (a === 'open-file') await openFile(id);
       else if (a === 'back-accounts') await ctx.navigate('cuentas');
       else if (a === 'edit-account') accountDialog(account(id) || file?.cuenta);
-      else if (a === 'remove-document') { await REA.request(`/api/admin/documentos/${id}`, { method: 'DELETE' }); await renderFile(); ctx.toast('Documento quitado.'); }
+      else if (a === 'attach-document') $('[data-admin-documents]')?.click();
+      else if (a === 'remove-document') {
+        const currentFile = file;
+        await REA.request('/api/admin/documentos/' + id, { method: 'DELETE' });
+        if (file === currentFile && ctx.current() === 'expediente') {
+          file.documentos = file.documentos.filter(d => String(d.id_documento) !== id);
+          paintEvidence();
+          $('[data-admin-action="attach-document"]')?.focus();
+        }
+        ctx.toast('Archivo quitado.');
+      }
+      else if (a === 'reuse-evaluation' || a === 'evaluation-pdf') {
+        const previous = file.historial.find(item => String(item.id_verificacion) === id);
+        if (a === 'reuse-evaluation') reuseEvaluation(previous);
+        else REAReceipt.downloadEvaluation(file.cuenta, previous, RESULT[previous.resultado] || previous.resultado);
+      }
       else if (a === 'enable-subsanation') reasonDialog(id, 'Habilitar nueva evaluación', 'La cuenta podrá presentar documentación adicional desde su perfil. Indica qué debe presentar; se lo avisaremos.', 'admin-subsanation-form', 'Qué debe presentar');
       else if (a === 'edit-donation') await donationDialog(id);
       else if (a === 'cancel-donation') reasonDialog(id, 'Cancelar donación', 'Se cancelará la publicación y sus solicitudes activas. Avisaremos al donante y a las beneficiarias.', 'admin-cancel-donation-form', 'Motivo');
@@ -199,8 +262,14 @@
       const body = Object.fromEntries(new FormData(form)), id = form.dataset.id;
       if (form.id === 'admin-report-form') { await renderReports({ desde: body.desde, hasta: body.hasta }); return; }
       if (form.id === 'admin-evaluation-form') {
-        const tipos = [...form.querySelectorAll('input[name="tipos"]:checked')].map(input => input.value);
-        await REA.request(`/api/admin/cuentas/${id}/evaluacion`, { method: 'POST', body: { ...body, tipos, subsanable: Boolean(form.subsanable?.checked) } });
+        if (form.dataset.uploading === 'true') return;
+        const checked = name => [...form.querySelectorAll('input[name="' + name + '"]:checked')].map(input => input.value);
+        const tipos = checked('tipos');
+        const documentos_tipos = checked('documentos_tipos');
+        const documentos_reutilizados = checked('documentos_reutilizados').map(Number);
+        await REA.request('/api/admin/cuentas/' + id + '/evaluacion', {
+          method: 'POST', body: { ...body, tipos, documentos_tipos, documentos_reutilizados, subsanable: Boolean(form.subsanable?.checked) }
+        });
         await renderFile(); ctx.toast('Evaluación registrada en el historial. Avisamos a la cuenta.'); return;
       }
       if (form.id === 'admin-subsanation-form') { await REA.request(`/api/admin/cuentas/${id}/subsanacion`, { method: 'POST', body }); ctx.closeDialog(); await renderFile(); ctx.toast('Nueva evaluación habilitada. Avisamos a la cuenta.'); return; }
@@ -218,7 +287,7 @@
       if (form.id === 'admin-cancel-donation-form') { await REA.request(`/api/admin/donaciones/${id}/cancelar`, { method: 'POST', body }); await afterRecordChange('Donación cancelada. Avisamos a las personas afectadas.'); return; }
       if (form.id === 'admin-cancel-request-form') { await REA.request(`/api/admin/solicitudes/${id}/cancelar`, { method: 'POST', body }); await afterRecordChange('Solicitud cancelada. Avisamos al donante y a la beneficiaria.'); return; }
       if (form.matches('.admin-add-value')) { await REA.request('/api/admin/catalogos', { method: 'POST', body: { tipo: form.dataset.tipo, valor: body.valor } }); await renderLists(); ctx.toast(`Se agregó "${body.valor}".`); return; }
-      const routes = { 'admin-verify-form': ['POST', `/api/admin/cuentas/${id}/verificacion`, 'Verificación guardada. Avisamos a la cuenta.'], 'admin-suspend-form': ['POST', `/api/admin/cuentas/${id}/suspender`, 'Cuenta desactivada. Se conservan sus datos y avisamos a las personas afectadas.'], 'admin-reactivate-form': ['POST', `/api/admin/cuentas/${id}/reactivar`, 'Cuenta reactivada.'], 'admin-delete-form': ['DELETE', `/api/admin/cuentas/${id}`, 'Cuenta eliminada.'] };
+      const routes = { 'admin-suspend-form': ['POST', `/api/admin/cuentas/${id}/suspender`, 'Cuenta desactivada. Se conservan sus datos y avisamos a las personas afectadas.'], 'admin-reactivate-form': ['POST', `/api/admin/cuentas/${id}/reactivar`, 'Cuenta reactivada.'], 'admin-delete-form': ['DELETE', `/api/admin/cuentas/${id}`, 'Cuenta eliminada.'] };
       const [method, url, message] = routes[form.id];
       await REA.request(url, { method, body });
       ctx.closeDialog(); if (ctx.current() === 'expediente' && form.id !== 'admin-delete-form') await renderFile(); else await renderAccounts(); ctx.toast(message);
@@ -228,11 +297,25 @@
   // Documentos de respaldo: se suben en cuanto se eligen y quedan listos para la próxima evaluación.
   document.addEventListener('change', async event => {
     if (!ctx || !event.target.matches('[data-admin-documents]')) return;
-    const input = event.target, files = [...input.files];
+    const input = event.target, files = [...input.files], form = input.form;
+    if (form.dataset.uploading === 'true' || !files.length) return;
+    const currentFile = file;
+    const attach = form.querySelector('[data-admin-action="attach-document"]');
+    form.dataset.uploading = 'true';
+    attach.disabled = true;
     try {
-      for (const f of files) await REA.uploadFile(`/api/admin/cuentas/${fileAccountId}/documentos`, f);
-      await renderFile(); ctx.toast(files.length === 1 ? 'Documento adjuntado.' : `${files.length} documentos adjuntados.`);
-    } catch (error) { ctx.toast(error.message); await renderFile(); }
+      for (const item of files) {
+        const result = await REA.uploadFile('/api/admin/cuentas/' + currentFile.cuenta.id_usuario + '/documentos', item);
+        currentFile.documentos.push(result.data);
+        if (currentFile === file && ctx.current() === 'expediente') paintEvidence();
+      }
+      ctx.toast(files.length === 1 ? 'Archivo adjuntado.' : files.length + ' archivos adjuntados.');
+    } catch (error) { ctx.toast(error.message); }
+    finally {
+      delete form.dataset.uploading;
+      input.value = '';
+      attach.disabled = false;
+    }
   });
   window.REAAdmin = { configure(value) { ctx = value; }, render, views: ['cuentas', 'expediente', 'listas', 'reportes'] };
 })();

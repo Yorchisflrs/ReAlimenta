@@ -15,7 +15,7 @@ export const REQUIRED_SCHEMA = {
   notificaciones: ['id_notificacion', 'id_usuario', 'id_donacion', 'id_solicitud', 'titulo', 'mensaje', 'tipo', 'leida', 'fecha_creacion'],
   auditoria: ['id_auditoria', 'id_usuario', 'modulo', 'accion', 'tabla_afectada', 'id_registro', 'descripcion', 'fecha'],
   catalogos: ['id_catalogo', 'tipo', 'valor', 'activo', 'orden', 'fecha_creacion'],
-  verificaciones: ['id_verificacion', 'id_usuario', 'id_administrador', 'tipo_verificacion', 'resultado', 'estado_anterior', 'codigo_registro', 'ruc', 'observaciones', 'motivo', 'subsanable', 'fecha'],
+  verificaciones: ['id_verificacion', 'id_usuario', 'id_administrador', 'tipo_verificacion', 'tipo_otro', 'documentos_tipos', 'documentos_reutilizados', 'resultado', 'estado_anterior', 'codigo_registro', 'ruc', 'observaciones', 'motivo', 'subsanable', 'fecha'],
   verificacion_documentos: ['id_documento', 'id_usuario', 'id_verificacion', 'id_subido_por', 'origen', 'nombre_original', 'nombre_archivo', 'tipo_mime', 'tamano_bytes', 'fecha'],
   confirmaciones_correo: ['id_usuario', 'correo', 'token_hash', 'vence', 'creado'],
   recuperacion_contrasenas: ['id_usuario', 'token_hash', 'password_huella', 'vence', 'creado']

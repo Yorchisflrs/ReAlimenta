@@ -10,5 +10,8 @@ export async function prepareReleaseSchema(query) {
   }
 
   await addColumn('usuarios', 'correo_verificado_en', 'datetime DEFAULT NULL');
+  await addColumn('verificaciones', 'tipo_otro', 'varchar(150) DEFAULT NULL');
+  await addColumn('verificaciones', 'documentos_tipos', 'text DEFAULT NULL');
+  await addColumn('verificaciones', 'documentos_reutilizados', 'text DEFAULT NULL');
   await query(await readFile(new URL('../db/actualizar_confirmacion_correo.sql', import.meta.url), 'utf8'));
 }
