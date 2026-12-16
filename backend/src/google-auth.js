@@ -83,10 +83,14 @@ function identity(payload, nonce) {
   if (!payload || payload.email_verified !== true || !same(payload.nonce, nonce) ||
       typeof payload.sub !== 'string' || !/^[\x21-\x7e]{1,255}$/.test(payload.sub))
     throw new Error('La identidad de Google no pasó la verificación.');
-  return { sub: payload.sub, email: loginEmail(payload.email), name: personName(payload) };
+  const email = loginEmail(payload.email);
+  const domain = email.split('@').at(-1);
+  const authoritativeEmail = domain === 'gmail.com' || (typeof payload.hd === 'string' && payload.hd.toLowerCase() === domain);
+  return { sub: payload.sub, email, name: personName(payload), authoritativeEmail };
 }
 
 async function administratorForGoogle(client, google, linked) {
+  if (!google.authoritativeEmail) throw Object.assign(new Error('El correo administrativo requiere una cuenta oficial de Google Workspace.'), { oauthCode: 'admin_email' });
   const existing = (await client.query('SELECT * FROM usuarios WHERE correo = ? FOR UPDATE', [google.email])).rows[0];
   if ((linked && existing && linked.id_usuario !== existing.id_usuario) || (existing?.google_sub && existing.google_sub !== google.sub))
     throw Object.assign(new Error('La identidad ya pertenece a otra cuenta.'), { oauthCode: 'different' });
@@ -120,6 +124,7 @@ async function accountForGoogle(flow, google, currentUser) {
       if (account.google_sub && account.google_sub !== google.sub)
         throw Object.assign(new Error('Ya existe otra vinculación.'), { oauthCode: 'different' });
       if (isGoogleAdminEmail(google.email)) return administratorForGoogle(client, google, linked);
+      if (account.rol === 'administrador') throw Object.assign(new Error('Correo administrativo fuera de la lista.'), { oauthCode: 'admin_email' });
       if (!account.google_sub) {
         await client.query('UPDATE usuarios SET google_sub = ? WHERE id_usuario = ?', [google.sub, account.id_usuario]);
         await audit(client, account.id_usuario, 'usuarios', account.id_usuario, 'vincular_google');
@@ -127,6 +132,7 @@ async function accountForGoogle(flow, google, currentUser) {
       return { row: { ...account, google_sub: google.sub }, fresh: false, linked: true };
     }
     if (isGoogleAdminEmail(google.email)) return administratorForGoogle(client, google, linked);
+    if (linked?.rol === 'administrador') throw Object.assign(new Error('Correo administrativo fuera de la lista.'), { oauthCode: 'admin_email' });
     if (linked) return { row: linked, fresh: false, linked: false };
     // No se enlaza por coincidencia de correo: Google identifica la cuenta de forma estable con sub.
     if ((await client.query('SELECT 1 FROM usuarios WHERE correo = ? FOR UPDATE', [google.email])).rowCount)
@@ -179,7 +185,7 @@ export function createGoogleRouter({ exchange = exchangeCode, verify = verifyIde
       const page = account.row.rol === 'donante' ? 'donante.html' : account.row.rol === 'organizacion' ? 'organizacion.html' : 'administrador.html';
       return res.redirect(`/${page}${account.row.rol !== 'administrador' && (account.fresh || account.linked || !account.row.telefono) ? '#perfil' : ''}`);
     } catch (error) {
-      const code = ['existing', 'different', 'session', 'suspended', 'role'].includes(error.oauthCode) ? error.oauthCode : 'error';
+      const code = ['existing', 'different', 'session', 'suspended', 'role', 'admin_email'].includes(error.oauthCode) ? error.oauthCode : 'error';
       if (code === 'error') console.error('Falló el inicio de sesión con Google. Revise la configuración OAuth y la conexión.');
       return res.redirect(code === 'role' ? '/registro.html?google=role' : `/login.html?google=${code}`);
     }

@@ -461,13 +461,13 @@ businessRouter.patch('/perfil', async (req, res) => {
   if (correo !== req.user.correo && isGoogleAdminEmail(correo)) fail(409, 'GOOGLE_REQUIRED', 'Este correo está reservado para acceso con Google.');
   // Las cuentas de prueba conservan su correo: el inicio de sesión de demostración depende de él.
   if (correo !== req.user.correo && isDemoEmail(req.user.correo)) fail(409, 'DEMO_EMAIL_LOCKED', 'El correo de una cuenta de prueba no se puede cambiar.');
-  const completingGoogle = req.user.rol !== 'administrador' && req.user.google_connected && (!req.user.telefono || !req.user.perfil?.foto_url);
+  const completingGoogle = req.user.rol !== 'administrador' && req.user.google_connected && (!req.user.telefono || !req.user.perfil?.ubicacion_confirmada || (!req.user.perfil?.foto_url && req.user.perfil?.tipo_establecimiento !== 'particular'));
   if (completingGoogle && req.body.acepta_datos !== true) fail(422, 'CONSENT_REQUIRED', 'Autoriza el uso de tus datos para completar el registro.');
   if (completingGoogle) requireTerms(req.body);
   const next = req.user.rol === 'administrador' ? null
-    : registrationProfile({ ...req.body, perfil: { ...req.user.perfil, ruc: undefined, tipo_organizacion: undefined, numero_beneficiarios: undefined, ...(req.body.perfil || req.body) } }, req.user.rol, !completingGoogle, { tipo_organizacion: req.user.perfil?.tipo_organizacion });
+    : registrationProfile({ ...req.body, perfil: { ...req.user.perfil, ruc: undefined, tipo_establecimiento: undefined, tipo_organizacion: undefined, numero_beneficiarios: undefined, ...(req.body.perfil || req.body) } }, req.user.rol, !completingGoogle, { tipo_organizacion: req.user.perfil?.tipo_organizacion, ruc: req.user.perfil?.ruc });
   // Foto nueva opcional: se guarda antes y, si algo falla, se borra; la anterior se borra solo al confirmar.
-  const photo = next && (req.body.foto || (completingGoogle && !req.user.perfil?.foto_url)) ? await saveLocalPhoto(req.body.foto) : null;
+  const photo = next && (req.body.foto || (completingGoogle && !req.user.perfil?.foto_url && next.tipo_establecimiento !== 'particular')) ? await saveLocalPhoto(req.body.foto) : null;
   let previousPhoto = null, result;
   try {
     result = await transaction(async client => {

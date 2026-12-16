@@ -92,7 +92,7 @@ export async function loadSession(req, res, next) {
   const session = readSession(sessionCookie(req));
   if (session) {
     const row = (await db.query('SELECT * FROM usuarios WHERE id_usuario = ?', [session.u])).rows[0];
-    if (row && canSignIn(row.estado) && sameText(passwordFingerprint(row.password_hash), session.p)) {
+    if (row && canSignIn(row.estado) && !(row.rol === 'administrador' && row.google_sub && !isGoogleAdminEmail(row.correo)) && sameText(passwordFingerprint(row.password_hash), session.p)) {
       req.user = await userFromRow(row);
       req.csrfToken = csrfFor(session.n);
       req.session = session;
@@ -113,7 +113,7 @@ export function requireRole(...roles) {
 }
 export function requireVerified(req) {
   if (!req.user.perfil || req.user.perfil.estado_verificacion !== 'verificado')
-    fail(403, 'PROFILE_PENDING', 'El perfil está pendiente de verificación. Para la demostración utilice una cuenta de prueba verificada.');
+    fail(403, 'PROFILE_PENDING', 'Administración debe verificar tu cuenta antes de que puedas publicar o solicitar donaciones.');
 }
 export function checkOrigin(req, res, next) {
   if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
@@ -207,8 +207,8 @@ authRouter.post('/register', async (req, res) => {
   if (req.body.acepta_datos !== true) fail(422, 'CONSENT_REQUIRED', 'Para registrarte, acepta el uso de tus datos personales.');
   requireTerms(req.body);
   const hash = await hashPassword(passwordInput(req.body.contrasena));
-  const foto = await saveLocalPhoto(req.body.foto);
-  perfil.foto_local = foto.relativePath;
+  const foto = perfil.tipo_establecimiento === 'particular' && !req.body.foto ? null : await saveLocalPhoto(req.body.foto);
+  if (foto) perfil.foto_local = foto.relativePath;
   let result;
   try {
     result = await transaction(async client => {
@@ -224,7 +224,7 @@ authRouter.post('/register', async (req, res) => {
     });
   } catch (error) {
     // Si el registro no se guarda, la foto del local no queda huérfana en la carpeta.
-    await unlink(foto.destination).catch(cleanup => console.error('No se pudo eliminar la foto del local no registrada:', cleanup.message));
+    if (foto) await unlink(foto.destination).catch(cleanup => console.error('No se pudo eliminar la foto del local no registrada:', cleanup.message));
     throw error;
   }
   entryFor(`registro:${req.ip}`).count++;

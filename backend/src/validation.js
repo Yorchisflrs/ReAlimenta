@@ -105,12 +105,12 @@ export function profileInput(body, role) {
   if (!PROVINCIAS[result.provincia]) fail(422, 'INVALID_PROVINCE', 'Elija una provincia de Puno.');
   result.distrito = district(data.distrito, result.provincia);
   if (!bool(data.ubicacion_confirmada, 'ubicacion_confirmada')) fail(422, 'LOCATION_UNCONFIRMED', 'Confirme la ubicación en el mapa antes de guardarla.');
-  if (role === 'donante') result.nombre_establecimiento = words(data.nombre_establecimiento, 'nombre del establecimiento', 3, 200);
+  if (role === 'donante') result.nombre_establecimiento = words(data.nombre_establecimiento, 'nombre con el que donas', 3, 200);
   else result.nombre = words(data.nombre || body.nombre, 'nombre de la beneficiaria', 3, 200);
   return result;
 }
 
-// Registro público: además de la ubicación exige DNI del representante y, según el rol, RUC o tipo y beneficiarios.
+// Registro público: además de la ubicación exige DNI del representante y, para un negocio pide RUC y para una organización pide tipo y beneficiarios.
 // Con partial (edición del perfil) solo se validan los datos enviados; los demás se conservan.
 // current: el tipo que ya tenía la cuenta, válido aunque el administrador lo haya desactivado.
 export function registrationProfile(body, role, partial = false, current = {}) {
@@ -123,9 +123,13 @@ export function registrationProfile(body, role, partial = false, current = {}) {
     result.dni_representante = data.dni_representante;
   }
   if (role === 'donante') {
-    if (given('ruc')) {
-      if (!new RegExp(RUC).test(typeof data.ruc === 'string' ? data.ruc : '')) fail(422, 'INVALID_RUC', 'El RUC debe tener exactamente 11 números.');
-      result.ruc = data.ruc;
+    if (!partial || data.tipo_establecimiento !== undefined || given('ruc')) {
+      const type = data.tipo_establecimiento ?? (data.ruc || current.ruc ? 'negocio' : 'particular');
+      if (!['negocio', 'particular'].includes(type)) fail(422, 'INVALID_DONOR_TYPE', 'Elige si donas como particular o como negocio.');
+      result.tipo_establecimiento = type;
+      const ruc = data.ruc ?? current.ruc;
+      if (type === 'negocio' && !new RegExp(RUC).test(typeof ruc === 'string' ? ruc : '')) fail(422, 'INVALID_RUC', 'El RUC de tu negocio debe tener 11 números.');
+      result.ruc = type === 'negocio' ? ruc : null;
     }
   } else {
     if (given('tipo_organizacion')) {

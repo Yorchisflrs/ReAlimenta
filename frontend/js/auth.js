@@ -22,6 +22,7 @@ document.addEventListener('DOMContentLoaded', () => {
     existing: 'Ya existe una cuenta con ese correo. Entra con tu contraseña y vincula Google desde Mi perfil.',
     different: 'La cuenta de Google debe tener el mismo correo de tu perfil de REAlimenta.',
     session: 'Tu sesión cambió. Entra de nuevo y vuelve a vincular Google.',
+    admin_email: 'Esta cuenta no está autorizada para ingresar a administración con Google.',
     suspended: 'Esta cuenta está suspendida. Contacta con administración.',
     cancelled: 'Se canceló el acceso con Google. Puedes volver a intentarlo.',
     state: 'La solicitud de Google venció o no coincide. Vuelve a intentarlo.',
@@ -118,7 +119,9 @@ document.addEventListener('DOMContentLoaded', () => {
       field.hidden = field.dataset.roleOnly !== role;
       field.querySelectorAll('input, select').forEach(input => { input.disabled = field.hidden; });
     });
+    REARules.updateDonorFields(register, true);
   };
+  register.tipo_establecimiento.addEventListener('change', () => REARules.updateDonorFields(register, true));
   document.querySelectorAll('[data-register-role]').forEach(button => button.addEventListener('click', () => selectRole(button.dataset.registerRole)));
   selectRole(role);
   const updateCoordinates = ({ latitud, longitud }) => {
@@ -141,12 +144,12 @@ document.addEventListener('DOMContentLoaded', () => {
     try {
       const geographic = Object.fromEntries(['direccion', 'departamento', 'provincia', 'distrito', 'referencia'].map(name => [name, register.elements.namedItem(name).value.trim()]));
       const perfil = { ...geographic, latitud: Number(register.latitud.value), longitud: Number(register.longitud.value), ubicacion_confirmada: true, responsable: register.nombre.value.trim(), dni_representante: register.dni_representante.value };
-      if (role === 'donante') Object.assign(perfil, { nombre_establecimiento: register.entidad.value.trim(), ruc: register.ruc.value });
+      if (role === 'donante') Object.assign(perfil, { nombre_establecimiento: register.entidad.value.trim(), tipo_establecimiento: register.tipo_establecimiento.value, ruc: register.ruc.disabled ? undefined : register.ruc.value });
       else Object.assign(perfil, { nombre: register.entidad.value.trim(), tipo_organizacion: register.tipo_organizacion.value, numero_beneficiarios: Number(register.numero_beneficiarios.value) });
       const file = photoInput.files[0];
-      const foto = { tipo: file.type, datos: await readBase64(file) };
+      const foto = file ? { tipo: file.type, datos: await readBase64(file) } : undefined;
       await REA.request('/api/auth/register', { method: 'POST', body: { nombre: register.nombre.value.trim(), correo: register.correo.value.trim().toLowerCase(), telefono: register.telefono.value.trim(), contrasena: register.contrasena.value, rol: role, perfil, foto, acepta_datos: register.acepta_datos.checked, acepta_terminos: register.acepta_terminos.checked, version_terminos: register.version_terminos.value } });
-      showMessage(role === 'donante' ? '¡Gracias por sumarte!' : 'Tu cuenta está PENDIENTE DE VERIFICACIÓN. Te contactaremos al celular o correo que registraste para coordinar. ¡Gracias por unirte a REAlimenta!', true);
+      showMessage('Tu cuenta está pendiente de verificación. Puedes iniciar sesión y revisar tu perfil. Cuando administración verifique tus datos, podrás publicar o solicitar donaciones según tu rol.', true);
       register.hidden = true;
       document.querySelector('[data-registration-success]').hidden = false;
     } catch (error) { showMessage(error.message); }
