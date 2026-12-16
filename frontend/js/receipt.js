@@ -47,7 +47,7 @@
       <div class="rp-grid">
         ${card('fa-solid fa-people-roof','BENEFICIARIA',profile.nombre||'Tu entidad',`${profile.direccion||''}${profile.distrito?` · ${profile.distrito}`:''}`)}
         ${card('fa-solid fa-user','QUIÉN RECOGE',r.responsable_recojo,`Teléfono: ${r.telefono}`)}
-        ${card('fa-regular fa-clock','CUÁNDO IRÁN',when(r.fecha_propuesta),`Tardarán ${r.tiempo_llegada_min} min en llegar · Se puede recoger hasta: ${when(d.fecha_limite_recojo)}`)}
+        ${card('fa-regular fa-clock','CUÁNDO IRÁN',when(r.fecha_propuesta),`${r.tiempo_llegada_min ? 'Llegada estimada: ' + r.tiempo_llegada_min + ' min · ' : ''}Se puede recoger hasta: ${when(d.fecha_limite_recojo)}`)}
         ${card('fa-solid fa-truck','CÓMO LO LLEVARÁN',r.transporte_declarado,`En: ${r.recipiente_declarado} · Lo mantienen frío: ${r.dispone_cadena_frio?'Sí':'No'}`)}
         ${card('fa-solid fa-location-dot','DÓNDE SE RECOGE',d.direccion_recojo,[d.distrito,d.referencia].filter(Boolean).join(' · '))}
         ${r.observaciones?card('fa-regular fa-comment','MENSAJE PARA EL DONANTE',r.observaciones):''}

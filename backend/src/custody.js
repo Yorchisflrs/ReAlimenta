@@ -5,7 +5,7 @@ import { fail } from './errors.js';
 import { id, text, optionalText, number, bool } from './validation.js';
 import { attachPhotos } from './photos.js';
 import { donationFromRow, splitAddress, coldChainDeclared, parseDetail } from './mappers.js';
-import { notify } from './notifications.js';
+import { notify, notifyAdmins } from './notifications.js';
 
 // Modelo MySQL del recojo:
 //  - entregas: una fila por donación asignada, con su estado y los responsables actuales.
@@ -26,7 +26,7 @@ const STATE_OF_STAGE = { solicitud_aceptada: 'preparacion', preparando: 'prepara
 const TYPE_OF_STAGE = { solicitud_aceptada: 'aceptacion', preparando: 'observacion', lista_recojo: 'listo', en_recojo: 'recogido', en_traslado: 'en_transito', entregada: 'entregado', recepcion_confirmada: 'confirmado', finalizada: 'confirmado' };
 const DELIVERY_STATE = { preparacion: 'pendiente', listo: 'pendiente', recogido: 'en_recojo', confirmado: 'confirmada', con_problemas: 'con_incidencia' };
 const CUSTODY_STAGES = Object.keys(STATE_OF_STAGE);
-const EVENT_TYPES = ['aceptacion', 'listo', 'recogido', 'en_transito', 'entregado', 'confirmado', 'con_problemas', 'observacion'];
+const EVENT_TYPES = ['aceptacion', 'listo', 'recogido', 'en_transito', 'entregado', 'confirmado', 'con_problemas', 'observacion', 'aviso_cambio'];
 const CONDITIONS = ['sin_verificar', 'sin_novedad', 'requiere_revision', 'no_conforme'];
 const SEVERITIES = ['baja', 'media', 'alta'];
 const CLOSED_INCIDENT = ['resuelta', 'cerrada'];
@@ -222,22 +222,24 @@ custodyRouter.get('/seguimiento/:id', async (req, res) => {
   res.json({ data: await trackingFor(req.user, id(req.params.id)) });
 });
 
-const allowedRoles = { listo: ['donante', 'administrador'], recogido: ['donante', 'organizacion', 'administrador'], confirmado: ['organizacion', 'administrador'], con_problemas: ['organizacion', 'administrador'], observacion: ['donante', 'organizacion', 'administrador'] };
+const allowedRoles = { listo: ['donante', 'administrador'], recogido: ['donante', 'organizacion', 'administrador'], confirmado: ['organizacion', 'administrador'], con_problemas: ['organizacion', 'administrador'], observacion: ['donante', 'organizacion', 'administrador'], aviso_cambio: ['donante', 'organizacion', 'administrador'] };
 function milestoneInput(user, body) {
   const type = text(body.tipo, 'tipo de hito', 3, 30);
   if (!allowedRoles[type]?.includes(user.rol)) fail(403, 'CUSTODY_ROLE', 'Tu rol no puede registrar este paso del recojo.');
   const problems = type === 'con_problemas';
+  const transfer = ['recogido', ...CLOSING].includes(type);
   const value = {
     responsable_entrega: optionalText(body.responsable_entrega, 'quién entrega', 150), responsable_recibe: optionalText(body.responsable_recibe, 'quién recibe', 150),
     lugar: optionalText(body.lugar, 'lugar', 300),
-    condicion_declarada: body.condicion_declarada ? text(body.condicion_declarada, 'condición declarada', 3, 40) : problems ? 'requiere_revision' : type === 'confirmado' ? 'sin_novedad' : 'sin_verificar',
-    // Recibir con problemas exige contar qué pasó; en los demás pasos la nota es opcional.
-    observacion: problems ? text(body.observacion, 'qué problema hubo', 10, 2500) : optionalText(body.observacion, 'nota', 2500),
+    condicion_declarada: transfer && body.condicion_declarada ? text(body.condicion_declarada, 'condición declarada', 3, 40) : problems ? 'requiere_revision' : 'sin_verificar',
+    observacion: optionalText(body.observacion, 'nota', 2500),
     temperatura_c: body.temperatura_c == null || body.temperatura_c === '' ? null : Math.round(number(body.temperatura_c, 'temperatura medida declarada', -80, 120) * 100) / 100,
     conserva_frio: body.conserva_frio == null || body.conserva_frio === '' ? null : bool(body.conserva_frio, 'conserva_frio')
   };
   if (!CONDITIONS.includes(value.condicion_declarada)) fail(422, 'CUSTODY_CONDITION', 'Selecciona una condición válida.');
-  // La observación escrita es opcional; el estado declarado se registra aunque no haya texto.
+  if (type === 'aviso_cambio') value.observacion = text(body.observacion, 'qué cambió', 5, 2500);
+  if (problems || ['requiere_revision', 'no_conforme'].includes(value.condicion_declarada))
+    value.observacion = text(body.observacion, 'qué problema hubo', 5, 2500);
   return { type, value };
 }
 export const getTracking = (user, trackingId, client = db) => trackingFor(user, trackingId, client);
@@ -250,9 +252,9 @@ export async function registerMilestone(client, user, trackingId, body) {
   if (t.solicitud_estado !== 'aceptada' || t.donacion_estado === 'cancelada') fail(409, 'CUSTODY_CANCELED', 'La operación fue cancelada y no admite nuevos pasos.');
   if (CLOSING.includes(t.estado)) fail(409, 'CUSTODY_CLOSED', 'La recepción ya se registró. Si hay un problema, repórtalo como incidencia.');
   const expected = type === 'con_problemas' ? 'confirmado' : type;
-  if (type !== 'observacion' && TRANSITIONS[t.estado] !== expected) fail(409, 'CUSTODY_SEQUENCE', 'Los pasos se registran en orden: listo, recogido y recibido.');
-  if (type === 'confirmado' && t.incidencias_criticas > 0) fail(409, 'CUSTODY_REVIEW', 'Hay un problema grave sin resolver. Registra la recepción como "recibida con problemas" o espera a que administración lo resuelva.');
-  const next = type === 'observacion' ? t.estado : type;
+  const note = ['observacion', 'aviso_cambio'].includes(type);
+  if (!note && TRANSITIONS[t.estado] !== expected) fail(409, 'CUSTODY_SEQUENCE', 'Los pasos se registran en orden: listo, recogido y recibido.');
+  const next = note ? t.estado : type;
   // En el recojo el alimento pasa del donante a quien lo recoge; en la recepción, a la beneficiaria.
   if (type === 'recogido') { value.responsable_entrega ||= t.origen.nombre; value.responsable_recibe ||= t.responsable_recojo || t.destino.nombre; value.lugar ||= t.origen.direccion; }
   if (CLOSING.includes(type)) { value.responsable_entrega ||= t.custodio_actual; value.responsable_recibe ||= t.destino.nombre; value.lugar ||= t.destino.direccion; }
@@ -260,11 +262,11 @@ export async function registerMilestone(client, user, trackingId, body) {
   const transfer = ['recogido', ...CLOSING].includes(type);
   const custodian = transfer ? value.responsable_recibe : t.custodio_actual;
   const event = await client.query('INSERT INTO seguimientos (id_donacion, id_usuario, etapa, responsable, observaciones) VALUES (?, ?, ?, ?, ?)',
-    [t.id_donacion, user.id_usuario, type === 'observacion' ? OBSERVATION_STAGE[t.estado] : EVENT_STAGE[type], String(custodian || '').slice(0, 150) || null, value.observacion || STEP_TEXT[type] || null]);
+    [t.id_donacion, user.id_usuario, note ? OBSERVATION_STAGE[t.estado] : EVENT_STAGE[type], String(custodian || '').slice(0, 150) || null, value.observacion || STEP_TEXT[type] || null]);
   await audit(client, user.id_usuario, 'seguimientos', event.insertId, 'registrar_hito', { id_entrega: t.id_entrega, tipo: type, estado: next, lugar: value.lugar,
     condicion_declarada: value.condicion_declarada, temperatura_c: value.temperatura_c, conserva_frio: value.conserva_frio,
     responsable_entrega: value.responsable_entrega, responsable_recibe: value.responsable_recibe });
-  if (type !== 'observacion') {
+  if (!note) {
     const sets = ['estado = ?'], values = [DELIVERY_STATE[next]];
     if (transfer) { sets.push('responsable_entrega = ?', 'responsable_recepcion = ?'); values.push(value.responsable_entrega, value.responsable_recibe); }
     if (type === 'recogido') sets.push('fecha_recojo = NOW()');
@@ -279,12 +281,14 @@ export async function registerMilestone(client, user, trackingId, body) {
   if (type === 'con_problemas' || value.condicion_declarada === 'no_conforme') {
     const problems = type === 'con_problemas';
     const incident = await client.query('INSERT INTO incidencias (id_donacion, id_solicitud, id_usuario, tipo, descripcion) VALUES (?, ?, ?, ?, ?)', [t.id_donacion, t.id_solicitud, user.id_usuario, problems ? 'recepcion' : 'calidad', value.observacion || 'Alimento declarado en mal estado.']);
-    await audit(client, user.id_usuario, 'incidencias', incident.insertId, 'reportar', { id_entrega: t.id_entrega, tipo: problems ? 'recepcion' : 'calidad', severidad: problems ? 'media' : 'alta', titulo: problems ? 'Recibida con problemas' : 'Alimento declarado en mal estado', automatica: true });
+    await audit(client, user.id_usuario, 'incidencias', incident.insertId, 'reportar', { id_entrega: t.id_entrega, tipo: problems ? 'recepcion' : 'calidad', severidad: value.condicion_declarada === 'no_conforme' ? 'alta' : 'media', titulo: problems ? 'Recibida con problemas' : 'Alimento declarado en mal estado', automatica: true });
+    await notifyAdmins(client, { titulo: 'Alimento con un problema registrado', mensaje: `${t.alimento}: ${value.observacion}`, tipo: 'incidencia', id_donacion: t.id_donacion, id_solicitud: t.id_solicitud });
   }
   const messages = {
+    aviso_cambio: ['Hay un cambio en el recojo', value.observacion],
     listo: ['Tu donación está lista para recoger', `${t.origen.nombre} marcó "${t.alimento}" como listo. Coordina el recojo.`],
     recogido: ['Se registró el recojo', `Se registró el recojo de "${t.alimento}".`],
-    confirmado: ['La beneficiaria recibió tu donación', `${t.destino.nombre} confirmó que recibió "${t.alimento}". ¡Gracias por donar!`],
+    confirmado: ['La beneficiaria recibió tu donación', `${t.destino.nombre} registró que recibió "${t.alimento}".`],
     con_problemas: ['Donación recibida con problemas', `${t.destino.nombre} recibió "${t.alimento}" con problemas: ${value.observacion}`]
   };
   if (messages[type]) await notify(client, counterpart(user, t), { titulo: messages[type][0], mensaje: messages[type][1], tipo: `seguimiento_${type}`, id_donacion: t.id_donacion, id_solicitud: t.id_solicitud });
@@ -325,6 +329,7 @@ export async function releaseTracking(client, user, t, motivo) {
   } else await audit(client, user.id_usuario, 'donaciones', t.id_donacion, 'vencer', { motivo: 'Se anuló el recojo cuando el plazo ya había terminado.' });
   const actorName = user.rol === 'donante' ? t.origen.nombre : t.destino.nombre;
   await notify(client, counterpart(user, t), { titulo: rule.title, mensaje: `${rule.text(actorName)} Motivo: ${motivo}. ${open ? 'La donación volvió a publicarse.' : 'Su plazo ya terminó.'}`, tipo: 'recojo_anulado', id_donacion: t.id_donacion, id_solicitud: t.id_solicitud });
+  await notifyAdmins(client, { titulo: 'Recojo anulado', mensaje: rule.text(actorName) + ' ' + motivo, tipo: 'recojo_anulado', id_donacion: t.id_donacion, id_solicitud: t.id_solicitud });
   if (open) {
     const others = (await client.query(`SELECT DISTINCT o.id_usuario FROM solicitudes s JOIN organizaciones o ON o.id_organizacion = s.id_organizacion
       WHERE s.id_donacion = ? AND s.id_solicitud <> ? AND s.estado = 'rechazada'`, [t.id_donacion, t.id_solicitud])).rows.map(row => row.id_usuario);
@@ -358,7 +363,7 @@ custodyRouter.get('/incidencias', async (req, res) => {
 });
 function incidentInput(body) {
   const type = text(body.tipo, 'tipo', 3, 40), severity = text(body.severidad, 'severidad', 3, 20);
-  if (!['demora', 'temperatura', 'envase', 'calidad', 'otro'].includes(type) || !SEVERITIES.includes(severity)) fail(422, 'INCIDENT_INVALID', 'Selecciona tipo y gravedad válidos.');
+  if (!['demora', 'temperatura', 'envase', 'calidad', 'faltante', 'queja', 'otro'].includes(type) || !SEVERITIES.includes(severity)) fail(422, 'INCIDENT_INVALID', 'Selecciona tipo y gravedad válidos.');
   return { type, severity, title: text(body.titulo, 'título', 5, 180), description: text(body.descripcion, 'descripción', 10, 2500) };
 }
 export async function reportIncident(client, user, trackingId, body) {
@@ -366,7 +371,10 @@ export async function reportIncident(client, user, trackingId, body) {
   const t = await trackingFor(user, trackingId, client, true);
   const created = await client.query('INSERT INTO incidencias (id_donacion, id_solicitud, id_usuario, tipo, descripcion) VALUES (?, ?, ?, ?, ?)', [t.id_donacion, t.id_solicitud, user.id_usuario, type, description]);
   await audit(client, user.id_usuario, 'incidencias', created.insertId, 'reportar', { id_entrega: t.id_entrega, tipo: type, severidad: severity, titulo: title });
-  await notify(client, counterpart(user, t), { titulo: 'Se reportó una incidencia', mensaje: `${title} (${t.alimento}). Administración la revisará.`, tipo: 'incidencia', id_donacion: t.id_donacion, id_solicitud: t.id_solicitud });
+  const notice = { titulo: type === 'queja' ? 'Se registró una queja' : 'Se reportó una incidencia',
+    mensaje: title + ' (' + t.alimento + '). Administración la revisará.', tipo: 'incidencia', id_donacion: t.id_donacion, id_solicitud: t.id_solicitud };
+  await notify(client, counterpart(user, t), notice);
+  await notifyAdmins(client, notice);
   const [incident] = await loadIncidents('WHERE i.id_incidencia = ?', [created.insertId], client);
   return incident;
 }

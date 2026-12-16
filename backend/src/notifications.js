@@ -13,6 +13,11 @@ export async function notify(client, userIds, { titulo, mensaje, tipo, id_donaci
       [userId, id_donacion, id_solicitud, String(titulo).slice(0, 200), String(mensaje), String(tipo || 'aviso').slice(0, 100)]);
 }
 
+export async function notifyAdmins(client, notice) {
+  const rows = (await client.query("SELECT id_usuario FROM usuarios WHERE rol = 'administrador' AND estado = 'activo'")).rows;
+  await notify(client, rows.map(row => row.id_usuario), notice);
+}
+
 // Usuario dueño de un perfil de donante o de beneficiaria.
 export const donorUser = async (client, donorId) => (await client.query('SELECT id_usuario FROM donantes WHERE id_donante = ?', [donorId])).rows[0]?.id_usuario;
 export const organizationUser = async (client, organizationId) => (await client.query('SELECT id_usuario FROM organizaciones WHERE id_organizacion = ?', [organizationId])).rows[0]?.id_usuario;

@@ -287,6 +287,7 @@ function requestInput(body) {
 }
 // Lo declara la beneficiaria según cómo irá (combi, mototaxi, a pie): no se calcula con un servicio de rutas.
 function arrivalMinutes(value) {
+  if (value == null || value === '') return null;
   const minutes = number(value, 'tiempo de llegada', 1, 600);
   if (!Number.isInteger(minutes)) fail(422, 'VALIDATION_ERROR', 'El tiempo de llegada debe ser un número entero de minutos.');
   return minutes;
@@ -325,7 +326,7 @@ businessRouter.patch('/solicitudes/:id', requireRole('organizacion'), async (req
     const entries = Object.entries(requestColumns(value, donation));
     await client.query(`UPDATE solicitudes SET ${entries.map(([key]) => `${key} = ?`).join(', ')} WHERE id_solicitud = ?`, [...entries.map(([, v]) => v), requestId]);
     await audit(client, req.user.id_usuario, 'solicitudes', requestId, 'editar', { id_donacion: donation.id_donacion, cadena_frio_declarada: value.dispone_cadena_frio });
-    await notify(client, await donorUserId(client, donation), { titulo: 'Una beneficiaria cambió su solicitud', mensaje: `${req.user.perfil.nombre} actualizó su solicitud para "${donation.nombre_alimento}". Ahora llegaría en ${value.tiempo_llegada_min} min.`, tipo: 'solicitud_editada', id_donacion: donation.id_donacion, id_solicitud: requestId });
+    await notify(client, await donorUserId(client, donation), { titulo: 'Una beneficiaria cambió su solicitud', mensaje: `${req.user.perfil.nombre} actualizó su solicitud para "${donation.nombre_alimento}".${value.tiempo_llegada_min ? ' Llegada estimada: ' + value.tiempo_llegada_min + ' min.' : ''}`, tipo: 'solicitud_editada', id_donacion: donation.id_donacion, id_solicitud: requestId });
   });
   const [row] = await loadRequests('WHERE s.id_solicitud = ?', [requestId], db, req.user);
   res.json({ data: row });
@@ -378,7 +379,7 @@ businessRouter.post('/donaciones/:id/solicitudes', requireRole('organizacion'), 
     }
     await client.query("INSERT INTO seguimientos (id_donacion, id_usuario, etapa, responsable, observaciones) VALUES (?, ?, 'solicitud_recibida', ?, ?)",
       [donation.id_donacion, req.user.id_usuario, String(req.user.perfil.nombre || '').slice(0, 150), `Solicitud #${requestId} registrada por la beneficiaria.`]);
-    await notify(client, await donorUserId(client, donation), { titulo: 'Nueva solicitud para tu donación', mensaje: `${req.user.perfil.nombre} pidió "${donation.nombre_alimento}". Dice que llegaría en ${value.tiempo_llegada_min} min.`, tipo: 'solicitud_nueva', id_donacion: donation.id_donacion, id_solicitud: requestId });
+    await notify(client, await donorUserId(client, donation), { titulo: 'Nueva solicitud para tu donación', mensaje: `${req.user.perfil.nombre} pidió "${donation.nombre_alimento}".${value.tiempo_llegada_min ? ' Llegada estimada: ' + value.tiempo_llegada_min + ' min.' : ''}`, tipo: 'solicitud_nueva', id_donacion: donation.id_donacion, id_solicitud: requestId });
     return requestId;
   });
   const row = (await db.query('SELECT * FROM solicitudes WHERE id_solicitud = ?', [requestId])).rows[0];
