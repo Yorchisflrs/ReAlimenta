@@ -265,10 +265,9 @@ test('Registro público: administrador prohibido, usuario pendiente, perfil pend
   const { readdir } = await import('node:fs/promises');
   // Solo quedan en la carpeta las fotos de los registros guardados: los rechazados no dejan archivos huérfanos.
   assert.equal((await readdir(path.join(path.dirname(sandbox.uploads), 'locales'))).length, 3);
-  const particular = await call('POST', '/api/auth/register', { ...payload, correo: 'donante.particular@example.org', foto: undefined, perfil: { ...payload.perfil, tipo_establecimiento: 'particular', ruc: undefined } });
-  assert.equal(particular.status, 201);
-  const individual = await one('SELECT tipo_establecimiento, ruc, foto_local FROM donantes WHERE id_usuario = ?', [particular.data.data.id_usuario]);
-  assert.deepEqual(individual, { tipo_establecimiento: 'particular', ruc: null, foto_local: null });
+  const particular = await call('POST', '/api/auth/register', { ...payload, correo: 'donante.particular@example.org', perfil: { ...payload.perfil, tipo_establecimiento: 'particular' } });
+  assert.equal(particular.status, 422);
+  assert.equal(particular.data.error.code, 'INVALID_DONOR_TYPE');
   const loginResult = await call('POST', '/api/auth/login', { correo: payload.correo, contrasena: password });
   assert.equal(loginResult.status, 200);
   assert.equal(loginResult.data.user.perfil.referencia, 'Frente al parque'); assert.equal(loginResult.data.user.perfil.ubicacion_confirmada, true);

@@ -18,6 +18,10 @@ test('Cinco fotos, vista previa y borradores; solicitud, seguimiento y comproban
   await login(page,'donante');await page.locator('.sidebar-nav [data-view="nueva-donacion"]').click();
   const f=page.locator('#donation-form');await f.locator('[name="alimento"]').fill(food);
   await f.locator('[name="categoria"]').selectOption({label:'Panadería y complementos'});
+  await expect(f.locator('[name="estado_alimento_declarado"] option')).toHaveText([
+    'Elige una opción', 'Confirmo que está en buen estado', 'Hay detalles menores por revisar'
+  ]);
+  await expect(f).toContainText('Indica la fecha y hora límite si la conoces o figura en el empaque.');
   await f.locator('[name="estado_alimento_declarado"]').selectOption('sin_novedad');
   await f.locator('[name="cantidad"]').fill('20');await f.locator('[name="envase"]').fill('Bolsas cerradas');
   await f.locator('[name="fecha_disponibilidad"]').fill(limaInput(2));await f.locator('[name="fecha_limite_recojo"]').fill(limaInput(240));

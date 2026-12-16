@@ -43,6 +43,11 @@ test('Registro Google exige los datos del rol y foto, y conserva pendiente la ve
       assert.equal((await patch({ ...body, perfil: { ...profile, dni_representante: '' } })).status, 422);
       const roleKey = role === 'donante' ? 'ruc' : 'tipo_organizacion';
       assert.equal((await patch({ ...body, perfil: { ...profile, [roleKey]: '' } })).status, 422);
+      if (role === 'donante') {
+        const particular = await patch({ ...body, perfil: { ...profile, tipo_establecimiento: 'particular' } });
+        assert.equal(particular.status, 422);
+        assert.equal((await particular.json()).error.code, 'INVALID_DONOR_TYPE');
+      }
       assert.equal((await patch({ ...body, foto: undefined })).status, 422);
       assert.equal((await patch({ ...body, acepta_terminos: false })).status, 422);
       assert.equal((await patch({ ...body, version_terminos: 'anterior' })).status, 422);

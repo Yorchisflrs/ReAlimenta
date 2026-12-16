@@ -1,7 +1,8 @@
 import { test, expect } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
 import { arrangePhotos } from './helpers/donation-photos.mjs';
-const login = async page => {
-  await page.goto('/login.html'); await page.locator('[data-demo-account="donante"]').click();
+const login = async (page, role = 'donante') => {
+  await page.goto('/login.html'); await page.locator(`[data-demo-account="${role}"]`).click();
   await page.locator('#login-form button[type="submit"]').click();
   await expect(page.locator('.mvp-dashboard-grid')).toBeVisible();
 };
@@ -36,12 +37,13 @@ test('Correcciones públicas: servicios retirados, pie de página y ojitos aline
 });
 const buttonsFirst = page => page.locator('[data-toggle-password]').first();
 
-test('Registro móvil de un particular: confirmación de contraseña y casillas legibles sin RUC', async ({ page }) => {
+test('Registro móvil por rol: el negocio requiere RUC y foto, con contraseña y casillas legibles', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto('/registro.html');
-  await page.locator('[data-donor-type]').selectOption('particular');
-  await expect(page.locator('[name="ruc"]')).toBeDisabled();
-  await expect(page.locator('[name="foto_local"]')).not.toHaveAttribute('required', '');
+  await expect(page.locator('[name="tipo_establecimiento"]')).toHaveCount(0);
+  await expect(page.locator('[name="ruc"]')).toBeEnabled();
+  await expect(page.locator('[name="ruc"]')).toHaveAttribute('required', '');
+  await expect(page.locator('[name="foto_local"]')).toHaveAttribute('required', '');
   const confirm = page.locator('[name="confirmacion"]');
   await confirm.fill('Ejemplo2026!');
   await confirm.locator('..').getByRole('button', { name: 'Mostrar contraseña' }).click();
@@ -52,6 +54,9 @@ test('Registro móvil de un particular: confirmación de contraseña y casillas 
     return text.getBoundingClientRect().left - checkbox.getBoundingClientRect().right;
   }));
   expect(rows.every(gap => gap >= 8)).toBe(true);
+  await page.getByRole('button', { name: /Busco donaciones/ }).click();
+  await expect(page.locator('[name="ruc"]')).toBeDisabled();
+  await expect(page.locator('[name="tipo_organizacion"]')).toBeVisible();
 });
 
 test('Términos: lectura previa, aceptación separada y versión vigente en el registro', async ({ page }) => {
@@ -103,9 +108,53 @@ test('Recojo: aviso obligatorio, conflicto concurrente e incidencia válida', as
   await expect(page.locator('.history-total')).toHaveText('3 registro(s)');
   await page.getByRole('button', { name: 'Reportar incidencia', exact: true }).click();
   const incident = page.locator('#custody-incident-form');
+  await expect(incident.getByLabel('¿Con qué donación ocurrió el problema?')).toHaveValue(String(tracking));
+  await expect(incident.locator('option:checked').first()).toHaveText(`Pan para probar notas · Donación #${accepted.donation}`);
   await incident.locator('[name="tipo"]').selectOption('faltante');
   await incident.locator('[name="titulo"]').fill('Demora coordinada');
   await incident.locator('[name="descripcion"]').fill('Se avisó de una demora en el recojo durante la prueba.');
   const reported = page.waitForResponse(response => response.url().endsWith(`/api/seguimiento/${tracking}/incidencias`) && response.request().method() === 'POST');
   await incident.locator('[type="submit"]').click(); expect((await reported).status()).toBe(201);
+});
+
+test('El aviso de registro abre Cuentas y verificación y el filtro de reportes se adapta a la pantalla', async ({ page, request }) => {
+  const photo = await readFile(new URL('../frontend/assets/images/alimentos/pan.jpg', import.meta.url));
+  const nombre = 'Responsable de prueba de avisos';
+  const registered = await request.post('/api/auth/register', { data: {
+    nombre, correo: `aviso.${Date.now()}@example.org`, telefono: '951000000',
+    contrasena: 'Realimenta2026!', rol: 'donante', acepta_datos: true,
+    acepta_terminos: true, version_terminos: '2026-12-05',
+    foto: { tipo: 'image/jpeg', datos: photo.toString('base64') },
+    perfil: { nombre_establecimiento: 'Panadería de prueba de avisos', ruc: '20123456789',
+      dni_representante: '71234567', direccion: 'Lugar de prueba en Puno', provincia: 'Puno',
+      distrito: 'Puno', latitud: -15.84, longitud: -70.02, ubicacion_confirmada: true }
+  } });
+  expect(registered.status()).toBe(201);
+  await login(page, 'admin');
+  await page.locator('.sidebar-nav [data-view="notificaciones"]').click();
+  const aviso = page.getByRole('button', { name: 'Cuenta nueva por verificar', exact: true }).filter({ hasText: nombre });
+  await expect(aviso).toHaveClass(/unread/);
+  await expect(aviso).toContainText('Cuentas y verificación');
+  await expect(page.getByRole('button', { name: 'Marcar como leída', exact: true })).toHaveCount(0);
+  const id = await aviso.getAttribute('data-id');
+  await aviso.click();
+  await expect(page).toHaveURL(/#cuentas$/);
+  await expect(page.getByRole('heading', { name: 'Cuentas de la red' })).toBeVisible();
+  const notices = await (await page.request.get('/api/notificaciones')).json();
+  expect(notices.data.find(item => String(item.id_notificacion) === id).leida).toBe(true);
+
+  await page.locator('.sidebar-nav [data-view="reportes"]').click();
+  const period = page.locator('#admin-report-form');
+  for (const width of [320, 390, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const submit = period.getByRole('button', { name: 'Ver periodo' });
+    expect(await submit.evaluate(button => {
+      const box = button.getBoundingClientRect();
+      const form = button.form.getBoundingClientRect();
+      return box.left >= form.left && box.right <= form.right && box.height >= 44 && button.scrollWidth <= button.clientWidth + 1;
+    })).toBe(true);
+  }
+  await period.getByLabel('Desde').fill('2026-01-01');
+  await period.getByRole('button', { name: 'Ver periodo' }).click();
+  await expect(period.getByRole('button', { name: 'Todo el historial' })).toBeVisible();
 });
