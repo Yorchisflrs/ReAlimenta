@@ -41,6 +41,11 @@ async function upload(donationId, account, buffer = png, mime = 'image/png', ext
   const response = await fetch(`${baseUrl}/api/donaciones/${donationId}/foto`, { method: 'POST', headers, body: buffer });
   return { status: response.status, response, data: await response.json() };
 }
+async function completePublication(donation, account, alreadyUploaded = 0) {
+  for (let n = alreadyUploaded; n < 3; n++) assert.equal((await upload(donation.id_donacion, account)).status, 201);
+  const published = await call('POST', '/api/donaciones/' + donation.id_donacion + '/publicar', {}, account);
+  assert.equal(published.status, 200, JSON.stringify(published.data));
+}
 async function media(url, account) {
   const response = await fetch(`${baseUrl}${url}`, { headers: account ? { Cookie: account.cookie } : {} });
   return { status: response.status, response, buffer: Buffer.from(await response.arrayBuffer()) };
@@ -66,7 +71,7 @@ before(async () => {
 });
 
 test('Borrador: no aparece en el catálogo, se puede recuperar y se publica una sola vez tras tres fotos', async () => {
-  const account=await donor(), d=await donation(account,{borrador_fotos:true});
+  const account=await donor(), d=await donation(account,{borrador_fotos:false});
   assert.equal(d.borrador,true);
   assert.equal(d.codigo_verificacion,null);
   const path=`/api/donaciones/${d.id_donacion}`;
@@ -77,11 +82,11 @@ test('Borrador: no aparece en el catálogo, se puede recuperar y se publica una 
   assert.equal(attempted.status,409);
   const catalog=(await call('GET','/api/donaciones',undefined,accounts.organizacion)).data.data;
   assert.ok(!catalog.some(item=>item.id_donacion===d.id_donacion));
-  // Un borrador con horario vencido no se publica ni se pierde: el dueño puede corregirlo.
-  await db.query('UPDATE donaciones SET fecha_limite_recojo = NOW() - INTERVAL 1 MINUTE WHERE id_donacion = ?',[d.id_donacion]);
-  await call('GET','/api/donaciones',undefined,account);
-  assert.equal((await one('SELECT estado FROM donaciones WHERE id_donacion = ?',[d.id_donacion])).estado,'disponible');
-  assert.equal((await call('PATCH',path,{fecha_limite_recojo:new Date(Date.now()+4*3600000).toISOString()},account)).status,200);
+  const expired = await donation(account);
+  await db.query('UPDATE donaciones SET fecha_limite_recojo = NOW() - INTERVAL 1 MINUTE WHERE id_donacion = ?', [expired.id_donacion]);
+  const old = (await call('GET', '/api/donaciones/' + expired.id_donacion, undefined, account)).data.data;
+  assert.equal(old.estado, 'expirada'); assert.equal(old.borrador, false);
+  assert.equal((await call('GET', '/api/donaciones/' + expired.id_donacion, undefined, accounts.organizacion)).status, 403);
   const first=await upload(d.id_donacion,account);assert.equal(first.status,201);
   assert.equal((await media(first.data.data.url,accounts.organizacion)).status,404);
   const recovered=(await call('GET',path,undefined,account)).data.data;
@@ -137,6 +142,7 @@ test('Fotografías: PNG y WebP válidos mantienen proporción y aparecen en Mis 
   assert.equal(details.fotos.length, 2); assert.equal(details.fotos[0].url, first.data.data.url); assert.equal(details.fotos[0].es_principal, true);
   const mine = (await call('GET', '/api/donaciones', undefined, account)).data.data;
   assert.equal(mine.find(row => row.id_donacion === d.id_donacion).fotos.length, 2);
+  await completePublication(d, account, 2);
   const catalog = (await call('GET', '/api/donaciones', undefined, accounts.organizacion)).data.data;
   assert.equal(catalog.find(row => row.id_donacion === d.id_donacion).fotos[0].url, first.data.data.url);
 });
@@ -214,6 +220,7 @@ test('Fotografías: exige sesión, CSRF, donante verificado y propiedad', async 
 
 test('Fotografías: solicitudes activas y estado cancelado bloquean nuevas cargas', async () => {
   const account = await donor(), d = await donation(account);
+  await completePublication(d, account);
   await request(d.id_donacion);
   const active = await upload(d.id_donacion, account);
   assert.equal(active.status, 409); assert.equal(active.data.error.code, 'PHOTO_REQUESTS');
@@ -257,6 +264,8 @@ test('Fotografías privadas: dueño/admin/catálogo elegible acceden; anónimo/o
   assert.equal((await media(url, other)).status, 404);
   assert.equal((await media(url, account)).status, 200);
   assert.equal((await media(url, accounts.admin)).status, 200);
+  assert.equal((await media(url, accounts.organizacion)).status, 404);
+  await completePublication(d, account, 1);
   assert.equal((await media(url, accounts.organizacion)).status, 200);
   assert.equal((await media('/media/donaciones/no-es-un-archivo.webp', account)).status, 404);
   assert.equal((await media('/media/donaciones/..%2F..%2F.env', account)).status, 404);
@@ -267,6 +276,7 @@ test('Fotografías privadas: dueño/admin/catálogo elegible acceden; anónimo/o
 test('Fotografías privadas: vencida no es catálogo; organización con solicitud propia conserva acceso', async () => {
   const account = await donor(), d = await donation(account);
   const uploaded = await upload(d.id_donacion, account); assert.equal(uploaded.status, 201);
+  await completePublication(d, account, 1);
   await request(d.id_donacion);
   await db.query('UPDATE donaciones SET fecha_disponibilidad = NOW() - INTERVAL 3 HOUR, fecha_limite_recojo = NOW() - INTERVAL 1 HOUR WHERE id_donacion = ?', [d.id_donacion]);
   assert.equal((await media(uploaded.data.data.url, accounts.organizacion2)).status, 404);
@@ -278,6 +288,7 @@ test('Fotografías privadas: vencida no es catálogo; organización con solicitu
 test('Fotografías: solicitudes y seguimiento conservan álbum para los participantes autorizados', async () => {
   const account = await donor(), d = await donation(account);
   const uploaded = await upload(d.id_donacion, account); assert.equal(uploaded.status, 201);
+  await completePublication(d, account, 1);
   const s = await request(d.id_donacion);
   assert.equal((await call('POST', `/api/solicitudes/${s.id_solicitud}/aceptar`, {}, account)).status, 200);
   const list = (await call('GET', '/api/solicitudes', undefined, accounts.organizacion)).data.data;

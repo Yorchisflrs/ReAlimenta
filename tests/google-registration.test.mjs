@@ -36,7 +36,7 @@ test('Registro Google exige los datos del rol y foto, y conserva pendiente la ve
       const row = (await db.query('SELECT * FROM usuarios WHERE google_sub = ?', [claims.sub])).rows[0];
       const session = issueSession(row);
       const headers = { Cookie: `realimenta_session=${session.token}`, 'x-csrf-token': session.csrfToken, 'Content-Type': 'application/json' };
-      const profile = { departamento: 'Puno', provincia: 'Puno', distrito: 'Puno', direccion: 'Jiron Lima numero cien', latitud: -15.840908, longitud: -70.0289581, ubicacion_confirmada: true, responsable: 'Persona Prueba', dni_representante: '71234567', ...(role === 'donante' ? { nombre_establecimiento: 'Panaderia de prueba', ruc: '20123456789' } : { nombre: 'Comedor de prueba', tipo_organizacion: activeValues('tipo_organizacion')[0], numero_beneficiarios: 30 }) };
+      const profile = { departamento: 'Puno', provincia: 'Puno', distrito: 'Puno', direccion: 'Jiron Lima numero cien', latitud: -15.840908, longitud: -70.0289581, ubicacion_confirmada: true, responsable: 'Persona Prueba', dni_representante: '71234567', ...(role === 'donante' ? { nombre_establecimiento: 'Panaderia de prueba', tipo_establecimiento: 'negocio', ruc: '20123456789' } : { nombre: 'Comedor de prueba', tipo_organizacion: activeValues('tipo_organizacion')[0], numero_beneficiarios: 30 }) };
       const body = { nombre: 'Persona Prueba', telefono: '951234567', perfil: profile, foto: photo, acepta_datos: true, acepta_terminos: true, version_terminos: '2026-12-05' };
       const patch = async value => fetch(`${base}/api/perfil`, { method: 'PATCH', headers, body: JSON.stringify(value) });
       assert.equal((await patch({ ...body, acepta_datos: false })).status, 422);

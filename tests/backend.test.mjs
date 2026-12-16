@@ -2,6 +2,7 @@ import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import net from 'node:net';
+import { arrangePhotos } from './helpers/donation-photos.mjs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { startSandbox, SANDBOX_DATABASE } from './helpers/mysql-sandbox.mjs';
@@ -33,10 +34,15 @@ async function login(name) {
 function donation(overrides = {}) {
   return { alimento: 'Pan integral de prueba', categoria: 'Panadería y complementos', cantidad: 30, unidad: 'unidades', descripcion: 'Registro de prueba automatizada en base aislada.', fecha_disponibilidad: new Date(Date.now() - 60000).toISOString(), fecha_limite_recojo: new Date(Date.now() + 4 * 3600000).toISOString(), fecha_limite_aprovechamiento_declarada: new Date(Date.now() + 7 * 3600000).toISOString(), direccion_recojo: 'Punto público de prueba en Puno', distrito: 'Puno', latitud_recojo: -15.8402, longitud_recojo: -70.0278, conservacion_declarada: 'Temperatura ambiente', requiere_cadena_frio: false, envase: 'Caja de prueba', declaracion_buen_estado: true, ...overrides };
 }
-async function createDonation(overrides = {}) {
-  const result = await call('POST', '/api/donaciones', donation(overrides), accounts.donante);
+async function createDonation(overrides = {}, donor = accounts.donante) {
+  const result = await call('POST', '/api/donaciones', donation(overrides), donor);
   assert.equal(result.status, 201, JSON.stringify(result.data));
-  return result.data.data;
+  const created = result.data.data;
+  if (created.estado_alimento_declarado !== 'sin_novedad') return created;
+  await arrangePhotos(created.id_donacion);
+  const published = await call('POST', '/api/donaciones/' + created.id_donacion + '/publicar', {}, donor);
+  assert.equal(published.status, 200, JSON.stringify(published.data));
+  return published.data.data;
 }
 function request(overrides = {}) {
   return { responsable_recojo: 'Responsable de prueba', tiempo_llegada_min: 25, telefono: '951000000', transporte_declarado: 'Vehículo de prueba', recipiente_declarado: 'Caja de prueba', dispone_cadena_frio: false, fecha_propuesta: new Date(Date.now() + 3600000).toISOString(), observaciones: 'Prueba automatizada.', ...overrides };
@@ -77,23 +83,24 @@ test('API y MySQL responden con fecha del servidor; prueba de conexión de desar
   const check = await call('GET', '/api/dev/conexion');
   assert.equal(check.status, 200);
   assert.equal(check.data.data.message, 'Conexión a MySQL establecida correctamente');
-  assert.equal(check.data.data.tablas_encontradas, 17);
+  assert.equal(check.data.data.tablas_encontradas, 18);
   assert.doesNotMatch(JSON.stringify(check.data), /password|contrase|root|MariaDB|10\.4/i);
 });
 
 test('Donación: conserva distrito y estado declarados y valida fechas de consumo y vencimiento', async () => {
   const now=Date.now();
-  const value={distrito:'Juliaca',estado_alimento_declarado:'requiere_revision',fecha_vencimiento:new Date(now+8*3600000).toISOString()};
+  const value={distrito:'Juliaca',estado_alimento_declarado:'sin_novedad',fecha_vencimiento:new Date(now+8*3600000).toISOString()};
   const created=await createDonation(value);
   assert.equal(created.distrito,'Juliaca');
-  assert.equal(created.estado_alimento_declarado,'requiere_revision');
+  assert.equal(created.estado_alimento_declarado,'sin_novedad');
   assert.ok(created.fecha_vencimiento);
   const filtered=await call('GET','/api/donaciones?distrito=Juliaca',undefined,accounts.organizacion);
   assert.ok(filtered.data.data.some(item=>item.id_donacion===created.id_donacion));
   const early=await call('POST','/api/donaciones',donation({...value,fecha_vencimiento:new Date(now+3600000).toISOString()}),accounts.donante);
   assert.equal(early.status,422);
   const later=await call('POST','/api/donaciones',donation({...value,fecha_vencimiento:new Date(now+6*3600000).toISOString()}),accounts.donante);
-  assert.equal(later.status,422);
+  assert.equal(later.status,201);
+  assert.equal(later.data.data.fecha_limite_aprovechamiento_declarada, new Date(Math.trunc((now + 6 * 3600000) / 1000) * 1000).toISOString());
 });
 
 test('Custodia: aceptación crea asignación, entrega y seguimiento con permisos y secuencia sin saltos', async () => {
@@ -114,7 +121,7 @@ test('Custodia: aceptación crea asignación, entrega y seguimiento con permisos
   assert.equal(duplicate.status, 409); assert.equal(duplicate.data.error.code, 'CUSTODY_CONFLICT');
   const loaded = (await call('GET', path, undefined, accounts.admin)).data.data;
   assert.equal(loaded.hitos.length, 2); assert.equal(loaded.estado, 'listo'); assert.ok(loaded.hitos[1].actor_nombre);
-  assert.equal(loaded.hitos[1].lugar, 'Punto de recojo de prueba'); assert.equal(loaded.hitos[1].condicion_declarada, 'sin_novedad');
+  assert.equal(loaded.hitos[1].lugar, 'Punto de recojo de prueba'); assert.equal(loaded.hitos[1].condicion_declarada, 'sin_verificar');
   const stages = await all("SELECT etapa FROM seguimientos WHERE id_donacion = ? AND etapa NOT IN ('publicada','solicitud_recibida') ORDER BY id_seguimiento", [d.id_donacion]);
   assert.deepEqual(stages.map(row => row.etapa), ['solicitud_aceptada', 'lista_recojo']);
 });
@@ -142,7 +149,9 @@ test('Custodia: transferencias requieren responsables, concurrencia protegida y 
 test('Incidencias: acceso por participante, no conformidad automática y resolución solo administrativa', async () => {
   const { d, delivery } = await accepted();
   const path = `/api/seguimiento/${delivery.id_entrega}`;
-  const body = { tipo: 'observacion', version: 1, lugar: 'Lugar declarado de prueba', condicion_declarada: 'no_conforme', observacion: 'Se observa daño en el envase durante esta prueba.' };
+  assert.equal((await call('POST', path + '/hitos', { tipo: 'listo', version: 1 }, accounts.donante)).status, 201);
+  const body = { tipo: 'recogido', version: 2, lugar: 'Lugar declarado de prueba', condicion_declarada: 'no_conforme', observacion: 'Se observa daño en el envase durante esta prueba.' };
+  assert.equal((await call('POST', path + '/hitos', { ...body, observacion: '' }, accounts.organizacion)).status, 422);
   assert.equal((await call('POST', `${path}/hitos`, body, accounts.organizacion)).status, 201);
   const detail = (await call('GET', path, undefined, accounts.donante)).data.data;
   assert.equal(detail.incidencias_criticas, 1); assert.equal(detail.incidencias[0].tipo, 'calidad'); assert.equal(detail.incidencias[0].severidad, 'alta');
@@ -177,7 +186,7 @@ test('Catálogo: no muestra donaciones canceladas, finalizadas ni expiradas; el 
   assert.equal((await call('GET', `/api/donaciones/${finished.id_donacion}`, undefined, accounts.organizacion)).status, 403);
 });
 
-test('Custodia: una incidencia crítica abierta impide confirmar recepción y conserva el historial', async () => {
+test('Custodia: la recepción se confirma aun con incidencia abierta y conserva el historial', async () => {
   const { d, delivery } = await accepted();
   const created = await call('POST', `/api/seguimiento/${delivery.id_entrega}/incidencias`, { tipo: 'envase', severidad: 'alta', titulo: 'Envase pendiente de revisión', descripcion: 'Se requiere revisar el envase antes de confirmar la recepción.' }, accounts.organizacion);
   assert.equal(created.status, 201); assert.equal(created.data.data.titulo, 'Envase pendiente de revisión');
@@ -187,11 +196,12 @@ test('Custodia: una incidencia crítica abierta impide confirmar recepción y co
     const response = await call('POST', `/api/seguimiento/${delivery.id_entrega}/hitos`, { ...body, tipo: stage, version }, stage === 'listo' ? accounts.donante : accounts.organizacion);
     assert.equal(response.status, 201, JSON.stringify(response.data)); version++;
   }
-  const blocked = await call('POST', `/api/seguimiento/${delivery.id_entrega}/hitos`, { ...body, tipo: 'confirmado', version }, accounts.organizacion);
-  assert.equal(blocked.status, 409); assert.equal(blocked.data.error.code, 'CUSTODY_REVIEW');
+  const received = await call('POST', `/api/seguimiento/${delivery.id_entrega}/hitos`, { ...body, tipo: 'confirmado', version }, accounts.organizacion);
+  assert.equal(received.status, 201);
+  const tracking = (await call('GET', '/api/seguimiento/' + delivery.id_entrega, undefined, accounts.organizacion)).data.data;
+  assert.equal(tracking.estado, 'confirmado'); assert.equal(tracking.incidencias_criticas, 1);
   const resolved = await call('POST', `/api/incidencias/${created.data.data.id_incidencia}/resolver`, { resolucion: 'Revisión de prueba registrada y envase sustituido por responsable.' }, accounts.admin);
   assert.equal(resolved.status, 200);
-  assert.equal((await call('POST', `/api/seguimiento/${delivery.id_entrega}/hitos`, { ...body, tipo: 'confirmado', version: version + 1 }, accounts.organizacion)).status, 201);
   const stages = await all("SELECT etapa FROM seguimientos WHERE id_donacion = ? AND etapa NOT IN ('publicada','solicitud_recibida') ORDER BY id_seguimiento", [d.id_donacion]);
   assert.deepEqual(stages.map(row => row.etapa), ['solicitud_aceptada', 'lista_recojo', 'en_recojo', 'recepcion_confirmada']);
 });
@@ -226,7 +236,7 @@ test('Seguridad: autenticación, roles, CSRF, Origin, páginas y archivos privad
 test('Registro público: administrador prohibido, usuario pendiente, perfil pendiente y datos geográficos persistentes', async () => {
   const { default: sharp } = await import('sharp');
   const foto = { tipo: 'image/png', datos: (await sharp({ create: { width: 40, height: 30, channels: 3, background: '#0b7156' } }).png().toBuffer()).toString('base64') };
-  const payload = { nombre: 'Donante registrado de prueba', correo: 'nuevo.donante@gmail.com', telefono: '951000000', rol: 'donante', contrasena: password, acepta_datos: true, acepta_terminos: true, version_terminos: '2026-12-05', foto, perfil: { nombre_establecimiento: 'Donante nuevo', ruc: '20123456789', dni_representante: '71234567', direccion: 'Punto de prueba Puno', departamento: 'Puno', provincia: 'Puno', distrito: 'Puno', referencia: 'Frente al parque', latitud: -15.84, longitud: -70.02, ubicacion_confirmada: true } };
+  const payload = { nombre: 'Donante registrado de prueba', correo: 'nuevo.donante@gmail.com', telefono: '951000000', rol: 'donante', contrasena: password, acepta_datos: true, acepta_terminos: true, version_terminos: '2026-12-05', foto, perfil: { nombre_establecimiento: 'Donante nuevo', tipo_establecimiento: 'negocio', ruc: '20123456789', dni_representante: '71234567', direccion: 'Punto de prueba Puno', departamento: 'Puno', provincia: 'Puno', distrito: 'Puno', referencia: 'Frente al parque', latitud: -15.84, longitud: -70.02, ubicacion_confirmada: true } };
   assert.equal((await call('POST', '/api/auth/register', { ...payload, rol: 'administrador' })).status, 422);
   assert.equal((await call('POST', '/api/auth/register', { ...payload, perfil: { ...payload.perfil, ubicacion_confirmada: false } })).status, 422);
   assert.equal((await call('POST', '/api/auth/register', { ...payload, telefono: '1'.repeat(21) })).status, 422);
@@ -255,6 +265,10 @@ test('Registro público: administrador prohibido, usuario pendiente, perfil pend
   const { readdir } = await import('node:fs/promises');
   // Solo quedan en la carpeta las fotos de los registros guardados: los rechazados no dejan archivos huérfanos.
   assert.equal((await readdir(path.join(path.dirname(sandbox.uploads), 'locales'))).length, 3);
+  const particular = await call('POST', '/api/auth/register', { ...payload, correo: 'donante.particular@example.org', foto: undefined, perfil: { ...payload.perfil, tipo_establecimiento: 'particular', ruc: undefined } });
+  assert.equal(particular.status, 201);
+  const individual = await one('SELECT tipo_establecimiento, ruc, foto_local FROM donantes WHERE id_usuario = ?', [particular.data.data.id_usuario]);
+  assert.deepEqual(individual, { tipo_establecimiento: 'particular', ruc: null, foto_local: null });
   const loginResult = await call('POST', '/api/auth/login', { correo: payload.correo, contrasena: password });
   assert.equal(loginResult.status, 200);
   assert.equal(loginResult.data.user.perfil.referencia, 'Frente al parque'); assert.equal(loginResult.data.user.perfil.ubicacion_confirmada, true);
@@ -564,13 +578,17 @@ test('Cambio de contraseña desde el perfil: exige la actual y renueva la sesió
 
 test('Tiempo de llegada: la beneficiaria lo declara al solicitar y el donante lo ve', async () => {
   const d = await createDonation();
-  for (const value of [undefined, 0, 601, 12.5, 'veinte'])
+  for (const value of [0, 601, 12.5, 'veinte'])
     assert.equal((await call('POST', `/api/donaciones/${d.id_donacion}/solicitudes`, request({ tiempo_llegada_min: value }), accounts.organizacion)).status, 422, String(value));
   const s = await createRequest(d.id_donacion, accounts.organizacion, { tiempo_llegada_min: 45 });
   assert.equal(s.tiempo_llegada_min, 45);
   const received = (await call('GET', `/api/solicitudes?id_donacion=${d.id_donacion}`, undefined, accounts.donante)).data.data;
   assert.equal(received[0].tiempo_llegada_min, 45);
   assert.equal((await call('PATCH', `/api/solicitudes/${s.id_solicitud}`, request({ tiempo_llegada_min: 30 }), accounts.organizacion)).data.data.tiempo_llegada_min, 30);
+  const optional = await createRequest(d.id_donacion, accounts.organizacion2, { tiempo_llegada_min: undefined });
+  assert.equal(optional.tiempo_llegada_min, null);
+  const notice = (await notices(accounts.donante)).find(item => item.id_solicitud === optional.id_solicitud);
+  assert.doesNotMatch(notice.mensaje, /min\.|llegar/);
 });
 
 // ---------- Módulos definitivos: declaración, notificaciones, contacto, recojo, administración, listas y reportes ----------
@@ -584,17 +602,28 @@ async function registerAccount(rol, correo, { verify = true, perfil = {} } = {})
   const profile = rol === 'donante' ? { nombre_establecimiento: 'Bodega de prueba', ruc: '20111222333', ...base, ...perfil } : { nombre: 'Comedor de prueba', tipo_organizacion: 'Comedor Popular', numero_beneficiarios: 40, ...base, ...perfil };
   const result = await call('POST', '/api/auth/register', { nombre: 'Rosa Apaza Flores', correo, telefono: '951777888', rol, contrasena: 'clave1234', acepta_datos: true, acepta_terminos: true, version_terminos: '2026-12-05', foto: await photo(), perfil: profile });
   assert.equal(result.status, 201, JSON.stringify(result.data));
-  if (verify) assert.equal((await call('POST', `/api/admin/cuentas/${result.data.data.id_usuario}/verificacion`, { estado: 'verificado' }, accounts.admin)).status, 200);
+  if (verify) assert.equal((await evaluateAccount(result.data.data.id_usuario, { resultado: 'verificado' })).status, 201);
   const logged = await call('POST', '/api/auth/login', { correo, contrasena: 'clave1234' });
   return { id_usuario: result.data.data.id_usuario, cookie: logged.response.headers.get('set-cookie').split(';')[0], csrfToken: logged.data.csrfToken, user: logged.data.user };
 }
+async function evaluateAccount(userId, values) {
+  const route = '/api/admin/cuentas/' + userId;
+  const uploaded = await upload(route + '/documentos', accounts.admin, pdf, 'application/pdf');
+  assert.equal(uploaded.status, 201);
+  return call('POST', route + '/evaluacion', { tipos: ['Revisión de documentos'], documentos_tipos: ['Identidad'], ...values }, accounts.admin);
+}
 const notices = async account => (await call('GET', '/api/notificaciones', undefined, account)).data.data;
 
-test('Donación: el donante debe declarar que el alimento está en buen estado', async () => {
+test('Donación: permite registrar estado desconocido y exige confirmar el estado antes de publicar', async () => {
   const missing = await call('POST', '/api/donaciones', donation({ declaracion_buen_estado: undefined }), accounts.donante);
-  assert.equal(missing.status, 422); assert.equal(missing.data.error.code, 'DECLARATION_REQUIRED');
+  assert.equal(missing.status, 201);
+  const draft = missing.data.data;
+  assert.equal(draft.estado_alimento_declarado, 'sin_informacion'); assert.equal(draft.borrador, true);
+  await arrangePhotos(draft.id_donacion);
+  const blocked = await call('POST', '/api/donaciones/' + draft.id_donacion + '/publicar', {}, accounts.donante);
+  assert.equal(blocked.status, 409); assert.equal(blocked.data.error.code, 'DONATION_CONDITION_UNCONFIRMED');
   const created = await createDonation();
-  const detail = await one("SELECT descripcion FROM auditoria WHERE tabla_afectada = 'donaciones' AND id_registro = ? AND accion = 'crear'", [created.id_donacion]);
+  const detail = await one("SELECT descripcion FROM auditoria WHERE tabla_afectada = 'donaciones' AND id_registro = ? AND accion = 'publicar'", [created.id_donacion]);
   assert.equal(JSON.parse(detail.descripcion).declaracion_buen_estado, true);
 });
 
@@ -697,14 +726,14 @@ test('Administración: verificar, poner en revisión, rechazar, suspender, react
   // La foto del local también la ve administración.
   assert.equal((await call('GET', listed.perfil.foto_url, undefined, accounts.admin)).status, 200);
   const route = `/api/admin/cuentas/${org.id_usuario}`;
-  assert.equal((await call('POST', `${route}/verificacion`, { estado: 'aprobado' }, accounts.admin)).status, 422);
-  assert.equal((await call('POST', `${route}/verificacion`, { estado: 'rechazado' }, accounts.admin)).status, 422);
-  assert.equal((await call('POST', `${route}/verificacion`, { estado: 'en_revision' }, accounts.admin)).status, 200);
+  assert.equal((await call('POST', `${route}/verificacion`, { estado: 'verificado' }, accounts.admin)).status, 404);
+  assert.equal((await call('POST', `${route}/evaluacion`, { resultado: 'verificado' }, accounts.admin)).status, 422);
+  assert.equal((await evaluateAccount(org.id_usuario, { resultado: 'en_revision' })).status, 201);
   assert.equal((await one('SELECT estado_verificacion FROM organizaciones WHERE id_usuario = ?', [org.id_usuario])).estado_verificacion, 'en_revision');
   assert.ok((await notices(org)).some(n => n.tipo === 'verificacion' && n.titulo.includes('en revisión')));
   const d = await createDonation({ alimento: 'Papas para la cuenta en revisión' });
   assert.equal((await call('POST', `/api/donaciones/${d.id_donacion}/solicitudes`, request(), org)).status, 403);
-  assert.equal((await call('POST', `${route}/verificacion`, { estado: 'verificado', motivo: 'Documentos revisados.' }, accounts.admin)).status, 200);
+  assert.equal((await evaluateAccount(org.id_usuario, { resultado: 'verificado', motivo: 'Documentos revisados.' })).status, 201);
   assert.equal((await one('SELECT estado FROM usuarios WHERE id_usuario = ?', [org.id_usuario])).estado, 'activo');
   const s = await createRequest(d.id_donacion, org);
   // Suspender: su solicitud pendiente se cancela y el donante recibe el aviso; ya no puede entrar.
@@ -732,14 +761,14 @@ test('Administración: verificar, poner en revisión, rechazar, suspender, react
 test('Administración: suspender a un donante cancela sus donaciones y anula recojos pendientes avisando a las beneficiarias', async () => {
   const donor = await registerAccount('donante', 'panaderia.suspendida@gmail.com');
   const free = await call('POST', '/api/donaciones', donation({ alimento: 'Pan que se cancela' }), donor);
-  const taken = await call('POST', '/api/donaciones', donation({ alimento: 'Pan asignado que se cancela' }), donor);
-  assert.equal(free.status, 201); assert.equal(taken.status, 201);
-  const s = await createRequest(taken.data.data.id_donacion);
+  const taken = await createDonation({ alimento: 'Pan asignado que se cancela' }, donor);
+  assert.equal(free.status, 201);
+  const s = await createRequest(taken.id_donacion);
   assert.equal((await call('POST', `/api/solicitudes/${s.id_solicitud}/aceptar`, {}, donor)).status, 200);
   const result = await call('POST', `/api/admin/cuentas/${donor.id_usuario}/suspender`, { motivo: 'Publicó alimentos vencidos de forma reiterada.' }, accounts.admin);
   assert.equal(result.status, 200); assert.equal(result.data.data.efectos.donaciones_canceladas, 2);
-  for (const id of [free.data.data.id_donacion, taken.data.data.id_donacion]) assert.equal((await one('SELECT estado FROM donaciones WHERE id_donacion = ?', [id])).estado, 'cancelada');
-  assert.ok((await notices(accounts.organizacion)).some(n => n.tipo === 'donacion_cancelada' && n.id_donacion === taken.data.data.id_donacion));
+  for (const id of [free.data.data.id_donacion, taken.id_donacion]) assert.equal((await one('SELECT estado FROM donaciones WHERE id_donacion = ?', [id])).estado, 'cancelada');
+  assert.ok((await notices(accounts.organizacion)).some(n => n.tipo === 'donacion_cancelada' && n.id_donacion === taken.id_donacion));
 });
 
 test('Listas del sistema: el administrador agrega, desactiva y elimina tipos de beneficiaria y de alimento', async () => {
@@ -831,7 +860,7 @@ test('Expediente: el administrador adjunta documentos, registra código, rechaza
   assert.equal((await call('GET', doc.data.data.url, undefined, accounts.admin)).status, 200);
   assert.equal((await call('GET', doc.data.data.url, undefined, org)).status, 200);
   assert.equal((await call('GET', doc.data.data.url, undefined, accounts.organizacion)).status, 404);
-  const evaluation = { tipos: ['Revisión de documentos', 'Consulta en registro oficial (RUNOC, RUOS o SUNAT)'], codigo_registro: 'runoc-2026-0451', observaciones: 'El acta no tiene firmas de la junta.', resultado: 'rechazado' };
+  const evaluation = { documentos_tipos: ['Acta, licencia o constancia', 'Padrón u otro listado'], tipos: ['Revisión de documentos', 'Consulta en registro oficial (RUNOC, RUOS o SUNAT)'], codigo_registro: 'runoc-2026-0451', observaciones: 'El acta no tiene firmas de la junta.', resultado: 'rechazado' };
   assert.equal((await call('POST', `${route}/evaluacion`, evaluation, accounts.admin)).status, 422);
   assert.equal((await call('POST', `${route}/evaluacion`, { ...evaluation, codigo_registro: '<script>' , motivo: 'No se acreditó la existencia de la olla.' }, accounts.admin)).status, 422);
   const rejected = await call('POST', `${route}/evaluacion`, { ...evaluation, motivo: 'No se acreditó la existencia de la olla común.' }, accounts.admin);
@@ -847,7 +876,7 @@ test('Expediente: el administrador adjunta documentos, registra código, rechaza
   assert.equal((await call('POST', `/api/donaciones/${d.id_donacion}/solicitudes`, request(), org)).status, 403);
   assert.ok((await notices(org)).some(n => n.tipo === 'verificacion' && n.mensaje.includes('No se acreditó')));
   // Sin habilitar la subsanación no se vuelve a evaluar; la cuenta no puede subir documentos.
-  assert.equal((await call('POST', `${route}/evaluacion`, { resultado: 'verificado' }, accounts.admin)).status, 409);
+  assert.equal((await call('POST', `${route}/evaluacion`, { ...evaluation, resultado: 'verificado' }, accounts.admin)).status, 409);
   assert.equal((await upload('/api/verificacion/documentos', org, pdf, 'application/pdf')).status, 403);
   assert.equal((await call('POST', `${route}/subsanacion`, { instrucciones: 'Presenta el acta firmada por la junta directiva.' }, accounts.admin)).status, 200);
   const mine = (await call('GET', '/api/verificacion/mi-expediente', undefined, org)).data.data;
@@ -855,10 +884,11 @@ test('Expediente: el administrador adjunta documentos, registra código, rechaza
   const presented = await upload('/api/verificacion/documentos', org, pdf, 'application/pdf', 'acta firmada.pdf');
   assert.equal(presented.status, 201); assert.equal(presented.data.data.origen, 'cuenta');
   assert.ok((await notices(accounts.admin)).some(n => n.tipo === 'verificacion_documento' && n.mensaje.includes('acta firmada.pdf')));
-  const approved = await call('POST', `${route}/evaluacion`, { tipos: ['Llamada o entrevista con la representante'], resultado: 'verificado', observaciones: 'Acta firmada conforme.' }, accounts.admin);
+  const approved = await call('POST', `${route}/evaluacion`, { tipos: ['Llamada o entrevista con la representante'], documentos_tipos: ['Acta, licencia o constancia'], documentos_reutilizados: [doc.data.data.id_documento], resultado: 'verificado', observaciones: 'Acta firmada conforme.' }, accounts.admin);
   assert.equal(approved.status, 201);
   assert.equal(approved.data.data.cuenta.estado, 'activo'); assert.equal(approved.data.data.cuenta.perfil.subsanacion_habilitada, false);
-  assert.equal(approved.data.data.historial.length, 3); assert.equal(approved.data.data.historial[0].documentos[0].origen, 'cuenta');
+  assert.equal(approved.data.data.historial.length, 3); assert.ok(approved.data.data.historial[0].documentos.some(attachment => attachment.origen === 'cuenta'));
+  assert.deepEqual(approved.data.data.historial[0].documentos_reutilizados, [doc.data.data.id_documento]);
   assert.equal((await call('POST', `/api/donaciones/${d.id_donacion}/solicitudes`, request(), org)).status, 201);
   const file = await one('SELECT * FROM verificaciones WHERE id_usuario = ? ORDER BY id_verificacion LIMIT 1', [org.id_usuario]);
   assert.equal(file.codigo_registro, 'RUNOC-2026-0451'); assert.equal(file.resultado, 'rechazado'); assert.ok(file.id_administrador && file.fecha);
@@ -866,14 +896,13 @@ test('Expediente: el administrador adjunta documentos, registra código, rechaza
 
 test('Donante: el administrador corrige el RUC en la evaluación y uno sin verificar no publica ni acepta', async () => {
   const donor = await registerAccount('donante', 'minimarket.ruc@gmail.com');
-  const free = await call('POST', '/api/donaciones', donation({ alimento: 'Fideos del minimarket' }), donor);
-  assert.equal(free.status, 201);
-  const s = await createRequest(free.data.data.id_donacion);
+  const free = await createDonation({ alimento: 'Fideos del minimarket' }, donor);
+  const s = await createRequest(free.id_donacion);
   const route = `/api/admin/cuentas/${donor.id_usuario}`;
   const listed = (await call('GET', `${route}/expediente`, undefined, accounts.admin)).data.data;
   assert.equal(listed.cuenta.perfil.ruc, '20111222333');
   assert.equal((await call('POST', `${route}/evaluacion`, { resultado: 'en_revision', ruc: '2011' }, accounts.admin)).status, 422);
-  const reviewed = await call('POST', `${route}/evaluacion`, { resultado: 'en_revision', ruc: '10456789012', tipos: ['Consulta en registro oficial (RUNOC, RUOS o SUNAT)'], observaciones: 'Se revisa la ficha RUC.' }, accounts.admin);
+  const reviewed = await evaluateAccount(donor.id_usuario, { resultado: 'en_revision', ruc: '10456789012', tipos: ['Consulta en registro oficial (RUNOC, RUOS o SUNAT)'], observaciones: 'Se revisa la ficha RUC.' });
   assert.equal(reviewed.status, 201); assert.equal(reviewed.data.data.cuenta.perfil.ruc, '10456789012');
   assert.equal((await call('POST', '/api/donaciones', donation(), donor)).status, 403);
   assert.equal((await call('POST', `/api/solicitudes/${s.id_solicitud}/aceptar`, {}, donor)).status, 403);
@@ -887,16 +916,16 @@ test('Administración: edita cuentas, donaciones y solicitudes, avisando a las p
   assert.equal((await call('PATCH', `/api/admin/cuentas/${donor.id_usuario}/datos`, { perfil: { ruc: '1' } }, accounts.admin)).status, 422);
   assert.equal((await call('PATCH', `/api/admin/cuentas/${donor.id_usuario}/datos`, { telefono: '951999111' }, accounts.donante)).status, 403);
   assert.ok((await notices(donor)).some(n => n.tipo === 'cuenta_editada'));
-  const d = await call('POST', '/api/donaciones', donation({ alimento: 'Arroz por corregir' }), donor);
-  const s = await createRequest(d.data.data.id_donacion);
-  const fixed = await call('PATCH', `/api/admin/donaciones/${d.data.data.id_donacion}`, { alimento: 'Arroz corregido', cantidad: 12 }, accounts.admin);
+  const d = await createDonation({ alimento: 'Arroz por corregir' }, donor);
+  const s = await createRequest(d.id_donacion);
+  const fixed = await call('PATCH', `/api/admin/donaciones/${d.id_donacion}`, { alimento: 'Arroz corregido', cantidad: 12 }, accounts.admin);
   assert.equal(fixed.status, 200, JSON.stringify(fixed.data));
-  assert.equal((await one('SELECT nombre_alimento, cantidad FROM donaciones WHERE id_donacion = ?', [d.data.data.id_donacion])).nombre_alimento, 'Arroz corregido');
-  assert.ok((await notices(accounts.organizacion)).some(n => n.tipo === 'donacion_editada' && n.id_donacion === d.data.data.id_donacion));
+  assert.equal((await one('SELECT nombre_alimento, cantidad FROM donaciones WHERE id_donacion = ?', [d.id_donacion])).nombre_alimento, 'Arroz corregido');
+  assert.ok((await notices(accounts.organizacion)).some(n => n.tipo === 'donacion_editada' && n.id_donacion === d.id_donacion));
   assert.equal((await call('POST', `/api/admin/solicitudes/${s.id_solicitud}/cancelar`, { motivo: 'corto' }, accounts.admin)).status, 422);
   assert.equal((await call('POST', `/api/admin/solicitudes/${s.id_solicitud}/cancelar`, { motivo: 'Solicitud duplicada por error de la beneficiaria.' }, accounts.admin)).status, 200);
   assert.equal((await one('SELECT estado FROM solicitudes WHERE id_solicitud = ?', [s.id_solicitud])).estado, 'cancelada');
-  assert.equal((await call('POST', `/api/admin/donaciones/${d.data.data.id_donacion}/cancelar`, { motivo: 'El alimento no cumple las condiciones declaradas.' }, accounts.admin)).status, 200);
-  assert.equal((await one('SELECT estado FROM donaciones WHERE id_donacion = ?', [d.data.data.id_donacion])).estado, 'cancelada');
+  assert.equal((await call('POST', `/api/admin/donaciones/${d.id_donacion}/cancelar`, { motivo: 'El alimento no cumple las condiciones declaradas.' }, accounts.admin)).status, 200);
+  assert.equal((await one('SELECT estado FROM donaciones WHERE id_donacion = ?', [d.id_donacion])).estado, 'cancelada');
   assert.ok((await notices(donor)).some(n => n.tipo === 'donacion_cancelada' && n.mensaje.includes('no cumple')));
 });

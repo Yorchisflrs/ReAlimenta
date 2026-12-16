@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import express from 'express';
 import { startSandbox } from './helpers/mysql-sandbox.mjs';
 
-test('Google: cinco administradores autorizados, identidad obligatoria, elevaci√≥n segura y roles p√∫blicos protegidos', async () => {
+test('Google: seis administradores autorizados, correo institucional comprobado y roles p√∫blicos protegidos', async () => {
   const sandbox = await startSandbox();
   const emails = Array.from({ length: 5 }, (_, index) => `approved${index + 1}@gmail.com`);
+  emails.push('docente@universidad.example');
   Object.assign(process.env, { GOOGLE_CLIENT_ID: 'prueba.apps.googleusercontent.com', GOOGLE_CLIENT_SECRET: 'secreto-de-prueba', GOOGLE_ADMIN_EMAILS: emails.map((email, index) => index ? email : email.toUpperCase()).join(', ') });
   const { createGoogleRouter } = await import('../backend/src/google-auth.js');
   const { authRouter, loadSession, csrf, issueSession, hashPassword, requireAuth, requireRole } = await import('../backend/src/auth.js');
@@ -33,9 +34,9 @@ test('Google: cinco administradores autorizados, identidad obligatoria, elevaci√
     return { cookie: response.headers.getSetCookie()[0].split(';')[0], state: url.searchParams.get('state'), nonce: url.searchParams.get('nonce') };
   }
   const callback = (flow, cookie = flow.cookie) => fetch(`${base}/api/auth/google/callback?state=${flow.state}&code=prueba`, { headers: { Cookie: cookie }, redirect: 'manual' });
-  async function google(email, sub, role) {
+  async function google(email, sub, role, domain) {
     const flow = await begin(role);
-    claims = { sub, email, email_verified: true, name: 'Persona Autorizada', nonce: flow.nonce };
+    claims = { sub, email, email_verified: true, name: 'Persona Autorizada', nonce: flow.nonce, hd: domain };
     return callback(flow);
   }
   try {
@@ -49,6 +50,9 @@ test('Google: cinco administradores autorizados, identidad obligatoria, elevaci√
     const old = issueSession(before[2]);
     const passwordLogin = () => fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ correo: emails[2], contrasena: 'PreviaLocal9!' }) });
     assert.equal((await passwordLogin()).status, 401);
+    const unsupportedInstitution = await google(emails.at(-1), 'unexpected-sub', undefined, 'otra.example');
+    assert.equal(unsupportedInstitution.headers.get('location'), '/login.html?google=admin_email');
+    assert.equal(await rowFor(emails.at(-1)), undefined);
     for (const [index, email] of emails.entries()) {
       let response;
       if (index === 3) {
@@ -59,7 +63,7 @@ test('Google: cinco administradores autorizados, identidad obligatoria, elevaci√
         const url = new URL((await link.json()).data.url);
         claims = { sub: `google-admin-${index}`, email, email_verified: true, nonce: url.searchParams.get('nonce') };
         response = await callback({ state: url.searchParams.get('state') }, `${link.headers.getSetCookie()[0].split(';')[0]}; ${cookie}`);
-      } else response = await google(index ? email : email.toUpperCase(), `google-admin-${index}`, index === 1 ? 'organizacion' : undefined);
+      } else response = await google(index ? email : email.toUpperCase(), `google-admin-${index}`, index === 1 ? 'organizacion' : undefined, index === 5 ? 'universidad.example' : undefined);
       assert.equal(response.headers.get('location'), '/administrador.html');
       const row = await rowFor(email);
       assert.equal(row.rol, 'administrador'); assert.equal(row.estado, 'activo');
@@ -82,7 +86,7 @@ test('Google: cinco administradores autorizados, identidad obligatoria, elevaci√
     const savedHash = (await rowFor(emails[0])).password_hash;
     assert.equal((await google(emails[0], 'google-admin-0')).headers.get('location'), '/administrador.html');
     assert.equal((await rowFor(emails[0])).password_hash, savedHash);
-    assert.equal((await db.query('SELECT COUNT(*) AS total FROM usuarios WHERE rol = ?', ['administrador'])).rows[0].total, 5);
+    assert.equal((await db.query('SELECT COUNT(*) AS total FROM usuarios WHERE rol = ?', ['administrador'])).rows[0].total, 6);
 
     const invalid = await begin();
     claims = { sub: 'google-impersonator', email: emails[0], email_verified: false, nonce: invalid.nonce };

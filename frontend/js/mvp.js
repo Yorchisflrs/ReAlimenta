@@ -19,6 +19,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   const profilePhoto = (url, name, size = '') => `<span class="profile-photo ${size}">${url ? `<img src="${escape(url)}" alt="Foto de ${escape(name)}" loading="lazy">` : `<span>${escape(initials(name))}</span>`}</span>`;
   const readBase64 = file => new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result).split(',')[1]); reader.onerror = () => reject(new Error('No se pudo leer la foto. Elige otra imagen.')); reader.readAsDataURL(file); });
   const role = document.body.dataset.role;
+  const navigationButtons = $$('.sidebar-nav [data-view]');
+  navigationButtons.forEach(button => { button.disabled = true; });
   const state = { user: null, profile: {}, donations: [], requests: [], stats: {}, current: 'dashboard', selected: null, selectedRequest: null, notices: { no_leidas: 0, ultima: 0 }, filters: { q: '', categoria: '', distrito: '', estado: '' } };
   const main = $('#main-content');
   const dialog = $('#app-dialog');
@@ -605,7 +607,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     await loadData();
     const initial = location.hash.slice(1) || 'dashboard';
     await navigate(initial === 'detalle' ? 'dashboard' : initial, { reuseData: true });
-    state.ready = true; identity();
+    state.ready = true;
+    navigationButtons.forEach(button => { button.disabled = false; });
+    identity();
     await checkNotices(true);
     setInterval(() => { void checkNotices().catch(() => {}); }, 30000);
   } catch (error) {

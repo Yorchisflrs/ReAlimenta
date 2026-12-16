@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { arrangePhotos } from './helpers/donation-photos.mjs';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import path from 'node:path';
@@ -82,7 +83,7 @@ test('Fotos del alimento: rechaza SVG, pide tres ángulos, muestra vista previa 
   }
   await expect.poll(() => form.locator('.photo-slot.filled img').first().evaluate(image => image.complete && image.naturalWidth > 0)).toBe(true);
   await form.screenshot({ path: fileURLToPath(new URL('foto-formulario.png', output)) });
-  await form.locator('[name="declaracion_buen_estado"]').check();
+
   await form.locator('button[type="submit"]').click();
   const donationResponse = page.waitForResponse(response => /\/api\/donaciones$/.test(response.url()) && response.request().method() === 'POST');
   const imageResponse = page.waitForResponse(response => /\/api\/donaciones\/\d+\/foto$/.test(response.url()) && response.request().method() === 'POST');
@@ -212,10 +213,15 @@ test('Ojito de contraseña, consulta por código y expediente de verificación d
     await fetch('/api/auth/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nombre: 'Juana Mamani Quispe', correo: `olla.${Date.now()}@gmail.com`, telefono: '951777888', rol: 'organizacion', contrasena: 'clave1234', acepta_datos: true, acepta_terminos: true, version_terminos: '2026-12-05', foto: { tipo: 'image/png', datos: canvas.toDataURL('image/png').split(',')[1] }, perfil: { nombre: 'Olla Común Prueba UI', tipo_organizacion: 'Olla Común', numero_beneficiarios: 45, dni_representante: '41414141', direccion: 'Jr. Lima 100', departamento: 'Puno', provincia: 'Puno', distrito: 'Puno', latitud: -15.84, longitud: -70.02, ubicacion_confirmada: true } }) });
     return (await REA.request('/api/donaciones', { method: 'POST', body: { declaracion_buen_estado: true, alimento: 'Quinua para consultar', categoria: 'Abarrotes y alimentos secos', cantidad: 10, unidad: 'kg', fecha_disponibilidad: new Date(Date.now() - 60000).toISOString(), fecha_limite_recojo: new Date(Date.now() + 5 * 3600000).toISOString(), direccion_recojo: 'Jr. Lima 450', distrito: 'Puno', latitud_recojo: -15.8402, longitud_recojo: -70.0278, conservacion_declarada: 'Temperatura ambiente', requiere_cadena_frio: false, envase: 'Bolsas cerradas' } })).data;
   });
+  await arrangePhotos(donation.id_donacion);
+  const published = await page.evaluate(async id => (await REA.request('/api/donaciones/' + id + '/publicar', { method: 'POST', body: {} })).data, donation.id_donacion);
   await page.locator('.sidebar-nav [data-view="consulta"]').click();
-  await page.locator('#lookup-form [name="codigo"]').fill(donation.codigo_verificacion.replace('-', ''));
+  await page.locator('#lookup-form [name="codigo"]').fill(published.codigo_verificacion.replace('-', ''));
   await page.locator('#lookup-form button[type="submit"]').click();
   await expect(page.locator('.lookup-result')).toContainText('Quinua para consultar');
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Descargar comprobante actualizado' }).click();
+  expect((await download).suggestedFilename()).toMatch(/^comprobante-D.*\.pdf$/);
   // Administración: pista RUNOC, documento de respaldo y rechazo subsanable con historial.
   const context = await browser.newContext({ baseURL: test.info().project.use.baseURL });
   const admin = await context.newPage();
@@ -228,7 +234,15 @@ test('Ojito de contraseña, consulta por código y expediente de verificación d
     await admin.locator('[data-admin-documents]').setInputFiles({ name: 'acta.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%%EOF\n') });
     await expect(admin.locator('.file-docs')).toContainText('acta.pdf');
     await form.locator('[name="codigo_registro"]').fill('RUNOC-2026-0451');
+    await form.locator('[name="observaciones"]').fill('Observación que debe conservarse.');
+    await admin.locator('[data-admin-documents]').setInputFiles({ name: 'extra.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%%EOF\n') });
+    await expect(admin.locator('.file-docs')).toContainText('extra.pdf');
+    await admin.locator('[data-pending-evidence] li').filter({ hasText: 'extra.pdf' }).getByRole('button', { name: 'Quitar archivo' }).click();
+    await expect(admin.locator('.file-docs')).not.toContainText('extra.pdf');
+    await expect(form.locator('[name="codigo_registro"]')).toHaveValue('RUNOC-2026-0451');
+    await expect(form.locator('[name="observaciones"]')).toHaveValue('Observación que debe conservarse.');
     await form.locator('[name="tipos"]').first().check();
+    await form.locator('[name="documentos_tipos"]').first().check();
     await form.locator('[name="resultado"]').selectOption('rechazado');
     await form.locator('[name="motivo"]').fill('No se pudo acreditar la constitución de la olla.');
     await form.locator('[name="subsanable"]').check();
@@ -236,6 +250,9 @@ test('Ojito de contraseña, consulta por código y expediente de verificación d
     await expect(admin.locator('.file-history .file-entry').first()).toContainText('Rechazada');
     await expect(admin.locator('.file-history')).toContainText('RUNOC-2026-0451');
     await expect(admin.locator('.file-history')).toContainText('acta.pdf');
+    const ficha = admin.waitForEvent('download');
+    await admin.getByRole('button', { name: 'Descargar ficha PDF' }).first().click();
+    expect((await ficha).suggestedFilename()).toMatch(/^ficha-evaluacion-.*\.pdf$/);
     await admin.screenshot({ path: fileURLToPath(new URL('expediente-verificacion.png', output)) });
   } finally { await context.close(); }
   expect(summary.errores_javascript).toEqual([]);

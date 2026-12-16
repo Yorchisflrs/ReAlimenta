@@ -101,22 +101,21 @@ export function createApp() {
       res.set('Cache-Control', 'no-store');
       if (!req.user) return res.redirect('/login.html');
       if (req.user.rol !== role) return res.status(403).type('html').send('<!doctype html><html lang="es"><meta charset="utf-8"><title>Acceso restringido</title><h1>Acceso restringido</h1><p>Su rol no puede consultar este panel.</p><a href="/">Volver al inicio</a></html>');
-      res.sendFile(path.join(config.pagesDir, name));
+      res.sendFile(name, { root: config.pagesDir });
     });
   }
-  app.get('/', (req, res) => res.sendFile(path.join(root, 'index.html')));
-  app.get('/index.html', (req, res) => res.sendFile(path.join(root, 'index.html')));
-  for (const name of ['login.html', 'registro.html', 'recuperar.html', 'confirmar-correo.html', 'ayuda.html', 'contacto.html', 'terminos.html']) app.get(`/${name}`, (req, res) => res.sendFile(path.join(config.pagesDir, name)));
+  app.get(['/', '/index.html'], (req, res) => res.sendFile('index.html', { root }));
+  for (const name of ['login.html', 'registro.html', 'recuperar.html', 'confirmar-correo.html', 'ayuda.html', 'contacto.html', 'terminos.html']) app.get(`/${name}`, (req, res) => res.sendFile(name, { root: config.pagesDir }));
   // Catálogo de provincias/distritos y patrones de validación, generado por el backend.
   app.get('/js/puno.js', (req, res) => res.set('Cache-Control', 'no-cache').type('application/javascript').send(browserScript({ TIPOS_ORGANIZACION: activeValues('tipo_organizacion'), TIPOS_ALIMENTO: activeValues('tipo_alimento') })));
   for (const directory of ['assets', 'css', 'js']) app.use(`/${directory}`, express.static(path.join(config.frontendDir, directory), { dotfiles: 'deny', index: false }));
   app.use('/vendor/leaflet', express.static(path.join(root, 'node_modules/leaflet/dist'), { dotfiles: 'deny', index: false }));
   // Generación del comprobante PDF en el navegador (la CSP solo admite scripts propios).
-  app.get('/vendor/jspdf/jspdf.umd.min.js', (req, res) => res.sendFile(path.join(root, 'node_modules/jspdf/dist/jspdf.umd.min.js')));
+  app.get('/vendor/jspdf/jspdf.umd.min.js', (req, res) => res.sendFile('node_modules/jspdf/dist/jspdf.umd.min.js', { root }));
   app.use((req, res) => {
     res.status(404);
     if (['GET', 'HEAD'].includes(req.method) && (req.get('accept') || '').includes('text/html'))
-      return res.sendFile(path.join(config.pagesDir, '404.html'));
+      return res.sendFile('404.html', { root: config.pagesDir });
     return res.type('text').send('No se encontró esta página.');
   });
   app.use(errorHandler);

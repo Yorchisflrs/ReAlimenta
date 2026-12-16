@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { arrangePhotos } from './helpers/donation-photos.mjs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import path from 'node:path';
@@ -57,7 +58,7 @@ async function publishDonation(page, suffix) {
     await form.locator('.photo-slot-empty input').first().setInputFiles(photoFile);
     await expect(form.locator('.photo-slot.filled')).toHaveCount(i + 1);
   }
-  await form.locator('[name="declaracion_buen_estado"]').check();
+
   await form.locator('[name="ubicacion_confirmada"]').check();
   await form.locator('button[type="submit"]').click();
   await expect(page.locator('#app-dialog [data-action="confirm-publish"]')).toBeVisible();
@@ -138,6 +139,10 @@ test('Recojo en pasos: listo, recogido y recibido con problemas; anular un recoj
   await login(page, 'donante');
   const create = name => page.evaluate(async alimento => (await REA.request('/api/donaciones', { method: 'POST', body: { declaracion_buen_estado: true, alimento, categoria: 'Abarrotes y alimentos secos', cantidad: 10, unidad: 'kg', fecha_disponibilidad: new Date(Date.now() - 60000).toISOString(), fecha_limite_recojo: new Date(Date.now() + 5 * 3600000).toISOString(), direccion_recojo: 'Jr. Lima 450', distrito: 'Puno', latitud_recojo: -15.8402, longitud_recojo: -70.0278, conservacion_declarada: 'Temperatura ambiente', requiere_cadena_frio: false, envase: 'Bolsas cerradas' } })).data, name);
   const first = await create(`Arroz ${runId}`), second = await create(`Pan ${runId}`);
+  for (const donation of [first, second]) {
+    await arrangePhotos(donation.id_donacion);
+    await page.evaluate(id => REA.request('/api/donaciones/' + id + '/publicar', { method: 'POST', body: {} }), donation.id_donacion);
+  }
   const context = await browser.newContext({ baseURL: test.info().project.use.baseURL });
   const organization = await context.newPage();
   observe(organization, 'beneficiaria-recojo');
@@ -255,6 +260,7 @@ test('Seguridad UI: el marcado se rechaza y los textos con comillas se muestran 
   }, { name });
   expect(result.rejected).toBe(422);
   await page.reload();
+  await expect(page.locator('[data-account-name]')).not.toHaveText(/Cargando|^$/);
   await go(page, 'mis-donaciones');
   await page.locator('.mvp-donation-card').filter({ hasText: name }).getByRole('button', { name: 'Ver detalles', exact: true }).click();
   await expect(page.locator('#main-content h1')).toHaveText(name);

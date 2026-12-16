@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import sharp from 'sharp';
+import { arrangePhotos } from './helpers/donation-photos.mjs';
 import { startSandbox } from './helpers/mysql-sandbox.mjs';
 let sandbox, pool, db, server, base;
 const users = {};
@@ -26,7 +27,7 @@ before(async () => {
 after(async () => { if (server) await new Promise(resolve => server.close(resolve)); await pool?.end(); await sandbox?.stop(); });
 
 test('Servicios retirados: geocodificación y evaluación de rutas devuelven 404 con y sin sesión', async () => {
-  for (const path of ['/api/geocode?q=Puno', '/api/donaciones/1/evaluacion-ruta', '/api/seguimiento/1/evaluacion-ruta'])
+  for (const path of ['/api/geocode?q=Puno', '/api/rutas', '/api/destinos', '/api/donaciones/1/evaluacion-ruta', '/api/seguimiento/1/evaluacion-ruta'])
     for (const method of ['GET', 'POST']) for (const who of [undefined, 'donante', 'organizacion', 'admin'])
       assert.equal((await call(method, path, method === 'POST' ? {} : undefined, who)).status, 404);
 });
@@ -60,6 +61,8 @@ test('Observaciones opcionales: permite nota vacía o corta, guarda incidencias 
   const now = Date.now(), date = hours => new Date(now + hours * 3600000).toISOString();
   const donation = await call('POST', '/api/donaciones', { alimento: 'Pan de prueba', categoria: 'Panadería y complementos', cantidad: 12, unidad: 'unidades', fecha_disponibilidad: date(-1), fecha_limite_recojo: date(4), fecha_limite_aprovechamiento_declarada: date(6), direccion_recojo: 'Punto de prueba en Puno', distrito: 'Puno', latitud_recojo: -15.84, longitud_recojo: -70.02, conservacion_declarada: 'Temperatura ambiente', requiere_cadena_frio: false, envase: 'Caja cerrada', declaracion_buen_estado: true }, 'donante');
   assert.equal(donation.status, 201);
+  await arrangePhotos(donation.body.data.id_donacion);
+  assert.equal((await call('POST', '/api/donaciones/' + donation.body.data.id_donacion + '/publicar', {}, 'donante')).status, 200);
   const request = await call('POST', `/api/donaciones/${donation.body.data.id_donacion}/solicitudes`, { responsable_recojo: 'Persona de prueba', telefono: '951000000', tiempo_llegada_min: 20, transporte_declarado: 'Auto', recipiente_declarado: 'Caja', dispone_cadena_frio: false, fecha_propuesta: date(1) }, 'organizacion');
   assert.equal(request.status, 201);
   const accepted = await call('POST', `/api/solicitudes/${request.body.data.id_solicitud}/aceptar`, {}, 'donante');
