@@ -17,3 +17,12 @@ body .password-field>button {
 body .password-field>button:is(:hover,:focus-visible) { background:#e8f3ec; } input::-ms-reveal,input::-ms-clear { display:none; }
 body :is(.field-hint,.small-muted,.section-kicker,.small-kicker,.mvp-badge,.custody-badge) { font-size:.875rem; } body .btn-primary { background:#0b7156; color:#fff; } body .btn-secondary { color:#07523f; border-color:#738878; } body button:disabled { opacity:.65; cursor:not-allowed; }
 @media(max-width:680px) { .site-footer { align-items:flex-start; flex-direction:column; gap:16px; }.site-footer nav { align-items:flex-start; flex-direction:column; gap:4px; }.terms-dialog .dialog-actions { flex-direction:column; }.terms-dialog .dialog-actions .btn { width:100%; } }
+
+body .topbar-help { display:inline-flex; align-items:center; min-width:44px; min-height:44px; padding-inline:10px; }
+body :is(.mvp-app,.mvp-auth-page) :is(.section-kicker,.small-kicker,.mvp-badge,.mvp-pair dt,.mvp-pair dd,.small-muted,.request-entity-note,.photo-reference,.form-section-panel label,.admin-facts dt,.admin-facts dd) { font-size:max(12px,.75rem); }
+body :is(.mvp-app,.mvp-auth-page) .field-hint { font-size:max(14px,.875rem); }
+body .mvp-app :is(.mvp-pair dd,.admin-facts dd) { color:#263c31; font-weight:600; }
+body :is(.mvp-app,.mvp-auth-page) :is(.field-hint,.small-muted,.mvp-pair dt,.admin-facts dt) { color:#455c50; }
+body :is(.mvp-app,.mvp-auth-page) .form-control::placeholder { color:#526b5a; opacity:1; }
+body .file-types[hidden], body [data-other-field][hidden] { display:none; }
+@media (max-width:480px) { body .topbar-help { padding-inline:7px; font-size:12px; } }

@@ -78,7 +78,7 @@ export function createApp() {
   });
   app.get('/api/public/stats', async (req, res) => res.json({ data: await getStats() }));
   // Funcionalidades retiradas: no se consulta ningún proveedor ni se acepta cálculo de rutas.
-  app.all(['/api/geocode', '/api/donaciones/:id/evaluacion-ruta', '/api/seguimiento/:id/evaluacion-ruta'], (req, res) => res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Este servicio no está disponible.' } }));
+  app.all(['/api/geocode', '/api/rutas{/*rest}', '/api/destinos{/*rest}', '/api/donaciones/:id/evaluacion-ruta', '/api/seguimiento/:id/evaluacion-ruta'], (req, res) => res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Este servicio no está disponible.' } }));
   app.use('/api', loadSession, csrf);
   app.use('/api/auth', authRouter);
   app.use('/api/auth/google', createGoogleRouter());
@@ -113,7 +113,12 @@ export function createApp() {
   app.use('/vendor/leaflet', express.static(path.join(root, 'node_modules/leaflet/dist'), { dotfiles: 'deny', index: false }));
   // Generación del comprobante PDF en el navegador (la CSP solo admite scripts propios).
   app.get('/vendor/jspdf/jspdf.umd.min.js', (req, res) => res.sendFile(path.join(root, 'node_modules/jspdf/dist/jspdf.umd.min.js')));
-  app.use((req, res) => res.status(404).type('text').send('No se encontró esta página.'));
+  app.use((req, res) => {
+    res.status(404);
+    if (['GET', 'HEAD'].includes(req.method) && (req.get('accept') || '').includes('text/html'))
+      return res.sendFile(path.join(config.pagesDir, '404.html'));
+    return res.type('text').send('No se encontró esta página.');
+  });
   app.use(errorHandler);
   return app;
 }

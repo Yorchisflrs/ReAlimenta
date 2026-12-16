@@ -387,12 +387,12 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
   // Consulta de un comprobante por su código de verificación (solo registros en los que participa la cuenta).
   function renderLookup(codigo = '') {
-    setContent(`${heading('Consultar código', 'Escribe el código de verificación que aparece al pie de un comprobante PDF para ver su estado actual.')}<form id="lookup-form" class="mvp-panel lookup-form"><label>Código de verificación<input class="form-control" name="codigo" value="${escape(codigo)}" required maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Ej. D25-7KQ4"><small class="field-hint">Empieza con D (donación) o S (solicitud), seguido del número y 4 letras o números. Puedes escribirlo sin guion.</small></label><button class="btn btn-primary" type="submit"><i class="fa-solid fa-magnifying-glass"></i> Consultar</button><div class="mvp-message error" data-form-error tabindex="-1" hidden></div></form><div data-lookup-result></div>`, 'Consultar código');
+    setContent(`${heading('Consultar código', 'Escribe el código de verificación que aparece al pie de un comprobante PDF para ver su estado actual y descargar el comprobante actualizado.')}<form id="lookup-form" class="mvp-panel lookup-form"><label>Código de verificación<input class="form-control" name="codigo" value="${escape(codigo)}" required maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Ej. D25-7KQ4"><small class="field-hint">Empieza con D (donación) o S (solicitud), seguido del número y 4 letras o números. Puedes escribirlo sin guion.</small></label><button class="btn btn-primary" type="submit"><i class="fa-solid fa-magnifying-glass"></i> Consultar</button><div class="mvp-message error" data-form-error tabindex="-1" hidden></div></form><div data-lookup-result></div>`, 'Consultar código');
     if (codigo) $('#lookup-form').requestSubmit();
   }
   function lookupResult(r) {
     const value = v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(v) ? date(v) : v;
-    return `<article class="mvp-panel lookup-result"><div class="card-title-row"><div><span class="section-kicker">${r.tipo === 'donacion' ? 'COMPROBANTE DE DONACIÓN' : 'COMPROBANTE DE SOLICITUD'} · CÓDIGO ${escape(r.codigo)}</span><h2>${escape(r.titulo)}</h2></div><span class="mvp-badge status-aceptada"><span></span>${escape(r.estado)}</span></div><p class="lookup-valid"><i class="fa-solid fa-circle-check"></i> El código es válido y corresponde a este registro de REAlimenta.</p><dl class="mvp-definition-grid">${r.detalles.map(([k, v]) => pair(k, value(v) || '-')).join('')}</dl>${role !== 'administrador' || r.id_donacion ? action('Ver la donación', 'detail', `data-id="${r.id_donacion}"`) : ''}</article>`;
+    return `<article class="mvp-panel lookup-result"><div class="card-title-row"><div><span class="section-kicker">${r.tipo === 'donacion' ? 'COMPROBANTE DE DONACIÓN' : 'COMPROBANTE DE SOLICITUD'} · CÓDIGO ${escape(r.codigo)}</span><h2>${escape(r.titulo)}</h2></div><span class="mvp-badge status-aceptada"><span></span>${escape(r.estado)}</span></div><p class="lookup-valid"><i class="fa-solid fa-circle-check"></i> El código es válido y corresponde a este registro de REAlimenta.</p><dl class="mvp-definition-grid">${r.detalles.map(([k, v]) => pair(k, value(v) || '-')).join('')}</dl><div class="form-actions">${action('Descargar comprobante actualizado', 'download-lookup', `data-code="${escape(r.codigo)}"`, 'btn-primary')}</div>${role !== 'administrador' || r.id_donacion ? action('Ver la donación', 'detail', `data-id="${r.id_donacion}"`) : ''}</article>`;
   }
   // Panel de Mi perfil: estado de la verificación y documentación adicional cuando administración la habilita.
   async function verificationPanel() {
@@ -437,6 +437,11 @@ document.addEventListener('DOMContentLoaded', async () => {
         case 'refresh': if (!state.ready) { location.reload(); break; } await loadData(); await navigate(state.current); toast('Datos actualizados desde el servidor.'); break;
         case 'detail': await navigate('detalle', { id }); break;
         case 'route': await navigate('detalle', { id }); $('#route-workspace')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); break;
+        case 'download-lookup': {
+          const result = await REA.request('/api/verificacion/codigo/' + encodeURIComponent(button.dataset.code));
+          REAReceipt.downloadLookup(result.data);
+          break;
+        }
         case 'download-receipt': await REAReceipt.download(state.selected, state.user, state.profile, [], Boolean(state.selected.borrador)); break;
         case 'scroll-route': $('#route-workspace')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); break;
         case 'pickup-shortcut': { const input = $('#donation-form [name="fecha_limite_recojo"]'); const hours = Number(button.dataset.hours); if (input && [2, 4, 6].includes(hours)) { input.value = localInputDate(null, hours); input.dispatchEvent(new Event('input', { bubbles: true })); input.focus(); } break; }

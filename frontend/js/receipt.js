@@ -10,7 +10,7 @@
   const show=(group,value)=>names[group][value]||value||'';
   const when=value=>value?new Intl.DateTimeFormat('es-PE',{timeZone:'America/Lima',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(value)).replace(/[  ]/g,' '):'';
   const qty=value=>new Intl.NumberFormat('es-PE',{maximumFractionDigits:2}).format(Number(value||0));
-  const states={disponible:'Publicada',pendiente:'Enviada, espera respuesta',aceptada:'Aceptada',rechazada:'Rechazada',cancelada:'Cancelada',en_proceso:'En proceso',finalizada:'Finalizada'};
+  const states={disponible:'Publicada',pendiente:'Enviada, espera respuesta',aceptada:'Aceptada',rechazada:'Rechazada',cancelada:'Cancelada',en_proceso:'En proceso',finalizada:'Entregada',expirada:'Vencida',en_revision:'En revisión'};
   const ANGLES=['De frente','De costado','De cerca','Del empaque','Detalle adicional'];
   const card=(icon,label,main,extra)=>`<div class="rp-card"><span class="rp-icon"><i class="${icon}"></i></span><div><small>${label}</small><strong>${esc(main)}</strong>${extra?`<span>${esc(extra)}</span>`:''}</div></div>`;
   const buttons=(back,confirm,text,draft)=>`<div class="mvp-message error" data-form-error tabindex="-1" hidden></div><div class="dialog-actions"><button class="btn btn-secondary" type="button" data-action="${back}"><i class="fa-solid fa-pen"></i> Corregir</button><button class="btn btn-secondary" type="button" data-action="${draft}"><i class="fa-solid fa-file-pdf"></i> Descargar borrador</button><button class="btn btn-primary" type="button" data-action="${confirm}"><i class="fa-solid fa-check"></i> ${text}</button></div>`;
@@ -159,6 +159,19 @@
     all.forEach((note,i)=>doc.t(note,M,foot+11+i*4));
   }
 
+  function watermark(doc, text) {
+    doc.saveGraphicsState();
+    doc.setGState(new doc.GState({ opacity: 0.14 }));
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(36);
+    doc.setTextColor(...green);
+    for (let page = 1; page <= doc.getNumberOfPages(); page++) {
+      doc.setPage(page);
+      doc.t(text.toUpperCase(), 73, 164, { angle: 34, align: 'center' });
+    }
+    doc.restoreGraphicsState();
+  }
+
   async function download(d,user={},profile={},localPhotos=[],draft=false){
     const doc=newDoc(draft?'Vista previa de donación sin publicar':'Comprobante de registro de donación',draft?'VISTA PREVIA':'DONACIÓN N.º',draft?null:d.id_donacion);
     let y=registryBox(doc,46,d.fecha_creacion,'DONANTE',profile.nombre_establecimiento||d.donante_nombre||'',user.correo||user.nombre||'',draft?'Sin publicar':states[d.estado]||(d.estado?String(d.estado).replace(/_/g,' '):'Publicada'));
@@ -168,6 +181,7 @@
     y=sections(doc,y,donationRows(d,user,profile).map(([title,,rows])=>[title,rows]));
     const code=d.codigo_verificacion||'';
     footer(doc,y,draft?'':code,[draft?'Borrador: esta donación aún no ha sido publicada.':`Documento generado el ${when(new Date())} desde REAlimenta. Conserva este archivo como evidencia del registro.`,'La información y las fotos fueron declaradas por el donante. La plataforma no certifica la calidad del alimento.']);
+    watermark(doc, draft ? 'Borrador' : states[d.estado] || 'Publicada');
     doc.save(draft?'borrador-donacion.pdf':`comprobante-donacion-${d.id_donacion}.pdf`);
   }
 
@@ -186,7 +200,34 @@
     ]);
     const code=r.codigo_verificacion||'';
     footer(doc,y,draft?'':code,[draft?'Borrador: esta solicitud todavía no se ha enviado.':`Documento generado el ${when(new Date())} desde REAlimenta. Conserva este archivo como evidencia de tu solicitud.`,'La solicitud no reserva la donación: queda confirmada solo cuando el donante la acepta.']);
+    const delivered = ['confirmado', 'con_problemas'].includes(r.donacion?.cadena_custodia?.estado) || r.donacion_estado === 'finalizada' && r.estado === 'aceptada';
+    watermark(doc, draft ? 'Borrador' : delivered ? 'Entregada' : r.estado === 'pendiente' ? 'Pendiente' : states[r.estado] || 'Registrada');
     doc.save(draft?'borrador-solicitud.pdf':`comprobante-solicitud-${r.id_solicitud}.pdf`);
   }
-  window.REAReceipt={preview,download,requestPreview,downloadRequest};
+  function downloadLookup(record) {
+    const doc = newDoc('Estado actual del comprobante', record.tipo === 'donacion' ? 'DONACIÓN N.º' : 'SOLICITUD N.º', record.numero);
+    const dateLabels = ['Publicada', 'Registrada', 'Se puede recoger hasta', 'Hora propuesta'];
+    const rows = record.detalles.map(([key, value]) => [key, dateLabels.includes(key) && value ? when(value) : value || '-']);
+    const middle = Math.ceil(rows.length / 2);
+    const y = sections(doc, 53, [['Datos del registro', rows.slice(0, middle)], ['Estado: ' + record.estado, rows.slice(middle)]]);
+    footer(doc, y, record.codigo, ['Documento actualizado el ' + when(new Date()) + '.']);
+    watermark(doc, record.estado_actual === 'pendiente' ? 'Pendiente' : states[record.estado_actual] || record.estado);
+    doc.save('comprobante-' + record.codigo + '.pdf');
+  }
+
+  function downloadEvaluation(account, evaluation, status) {
+    const doc = newDoc('Ficha de evaluación de cuenta', 'EVALUACIÓN N.º', evaluation.id_verificacion);
+    const organization = account.perfil?.nombre_establecimiento || account.perfil?.nombre || account.nombre;
+    let y = registryBox(doc, 46, evaluation.fecha, 'CUENTA', organization, '#' + account.id_usuario, status);
+    y = sections(doc, y, [
+      ['Evaluación', [['Administración', evaluation.administrador], ['Métodos', [...evaluation.tipos, evaluation.tipo_otro].filter(Boolean).join(', ')], ['Código de registro / RUC', evaluation.codigo_registro || evaluation.ruc || '-']]],
+      ['Resultado', [['Observaciones', evaluation.observaciones || '-'], ['Motivo', evaluation.motivo || '-'], ['Subsanable', evaluation.subsanable ? 'Sí' : 'No']]],
+      ['Documentación', [['Tipos', [...evaluation.documentos_tipos, evaluation.documento_otro].filter(Boolean).join(', ')], ['Archivos', evaluation.documentos.map(file => file.nombre + (evaluation.documentos_reutilizados.includes(file.id_documento) ? ' (reutilizado)' : '')).join('\n') || '-']]]
+    ]);
+    footer(doc, y, '', ['Ficha de uso interno de administración.']);
+    watermark(doc, status);
+    doc.save('ficha-evaluacion-' + evaluation.id_verificacion + '.pdf');
+  }
+
+  window.REAReceipt = { preview, download, requestPreview, downloadRequest, downloadLookup, downloadEvaluation };
 })();
