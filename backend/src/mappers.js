@@ -86,6 +86,8 @@ export function organizationProfile(row) {
 
 // donaciones (MySQL) -> donación (API). El distrito proviene del perfil del donante.
 export function donationFromRow(d, donor = null) {
+  const privateDraft = d.borrador === true || d.borrador === 1;
+  const limits = [d.fecha_limite_aprovechamiento, d.fecha_vencimiento].filter(Boolean).sort((a, b) => new Date(a) - new Date(b));
   return {
     id_donacion: d.id_donacion, id_donante: d.id_donante,
     alimento: d.nombre_alimento, categoria: foodType(d.categoria), descripcion: d.descripcion || '',
@@ -93,15 +95,15 @@ export function donationFromRow(d, donor = null) {
     perfil_alimento: FOOD_PROFILES.includes(d.estado_producto) ? d.estado_producto : 'general',
     estado_producto: d.estado_producto, estado_alimento_declarado: d.estado_alimento_declarado || '', fecha_elaboracion: d.fecha_elaboracion, fecha_vencimiento: d.fecha_vencimiento,
     fecha_disponibilidad: d.fecha_disponibilidad, fecha_limite_recojo: d.fecha_limite_recojo,
-    fecha_limite_aprovechamiento_declarada: d.fecha_limite_aprovechamiento,
+    fecha_limite_aprovechamiento_declarada: limits[0] ?? null,
     direccion_recojo: d.direccion_recojo || '', referencia: d.indicaciones_recojo || '', indicaciones_recojo: d.indicaciones_recojo || '',
     distrito: d.distrito_recojo || donor?.distrito || '',
     latitud_recojo: d.latitud, longitud_recojo: d.longitud,
     conservacion_declarada: d.tipo_conservacion || '', requiere_cadena_frio: d.requiere_cadena_frio === true,
     temperatura_declarada: d.temperatura_declarada || '', envase: d.tipo_envase || '', estado_envase: d.estado_envase,
-    observaciones: d.observaciones || '', estado: d.estado, borrador: d.borrador === true || d.borrador === 1,
+    observaciones: d.observaciones || '', estado: d.estado, borrador: privateDraft && d.estado === 'disponible',
     fecha_creacion: d.fecha_creacion, fecha_actualizacion: d.fecha_actualizacion,
-    codigo_verificacion: d.borrador ? null : verificationCode('D', d.id_donacion, d.fecha_creacion),
+    codigo_verificacion: privateDraft ? null : verificationCode('D', d.id_donacion, d.fecha_creacion),
     imagen_clave: '', fotos: []
   };
 }

@@ -19,22 +19,23 @@
   // Todos los datos del formulario, en el mismo orden que el comprobante PDF (los vacíos se muestran como tales).
   function donationRows(d,user={},profile={}){
     return [
-      ['Qué vas a donar','fa-solid fa-box-open',[['Alimento',d.alimento],['Tipo de alimento',d.categoria],['Cantidad',`${qty(d.cantidad)} ${show('unidad',d.unidad)}`],['Estado observado',d.estado_alimento_declarado==='sin_novedad'?'Sin daños visibles':d.estado_alimento_declarado==='requiere_revision'?'Con detalles por revisar':'No indicado'],['Detalles',d.descripcion||'Sin detalles']]],
+      ['Qué vas a donar','fa-solid fa-box-open',[['Alimento',d.alimento],['Tipo de alimento',d.categoria],['Cantidad',`${qty(d.cantidad)} ${show('unidad',d.unidad)}`],['Estado observado',d.estado_alimento_declarado==='sin_novedad'?'Buen estado declarado':d.estado_alimento_declarado==='requiere_revision'?'Con detalles por revisar':'Sin información'],['Detalles',d.descripcion||'Sin detalles']]],
       ['Cómo se guarda','fa-solid fa-snowflake',[['Forma de guardarlo',show('conservacion',d.conservacion_declarada)],['Empaque',d.envase],['Debe ir frío en el viaje',d.requiere_cadena_frio?'Sí':'No'],['Temperatura',d.temperatura_declarada||'No indicada']]],
-      ['Horario de recojo','fa-regular fa-clock',[['Se puede recoger desde',when(d.fecha_disponibilidad)],['Se puede recoger hasta',when(d.fecha_limite_recojo)],['Consumir antes de',when(d.fecha_limite_aprovechamiento_declarada)||'No indicado'],['Vencimiento indicado',when(d.fecha_vencimiento)||'No indicado'],['Indicaciones para el recojo',d.observaciones||'Sin indicaciones']]],
+      ['Horario de recojo','fa-regular fa-clock',[['Se puede recoger desde',when(d.fecha_disponibilidad)],['Se puede recoger hasta',when(d.fecha_limite_recojo)],['Consumir antes de',when(d.fecha_limite_aprovechamiento_declarada)||'No indicado'],['Indicaciones para el recojo',d.observaciones||'Sin indicaciones']]],
       ['Lugar de recojo','fa-solid fa-location-dot',[['Dirección',d.direccion_recojo],['Distrito',d.distrito||'-'],['Referencia',d.referencia||d.indicaciones_recojo||'Sin referencia'],['Ubicación en el mapa',d.latitud_recojo!=null?`Marcada (${Number(d.latitud_recojo).toFixed(5)}, ${Number(d.longitud_recojo).toFixed(5)})`:'Sin marcar']]],
       ['Quién dona','fa-solid fa-store',[['Negocio',profile.nombre_establecimiento||d.donante_nombre||'-'],['RUC',profile.ruc||'-'],['Representante',user.nombre||profile.responsable||'-'],['Celular o teléfono',user.telefono||'-']]]
     ];
   }
-  function preview(d,photos,user={},profile={}){
+  function preview(d,photos,user={},profile={},draftReason=''){
     return `<div class="receipt-preview">
-      <p class="section-kicker">ASÍ VERÁN TU PUBLICACIÓN</p>
+      <p class="section-kicker">${draftReason ? 'BORRADOR PRIVADO' : 'ASÍ VERÁN TU PUBLICACIÓN'}</p>
       <article class="rp-offer-card">${photos[0]?.url?`<img src="${esc(photos[0].url)}" alt="Foto principal del alimento">`:''}<div><span class="rp-chip">${esc(d.categoria)}</span><h3>${esc(d.alimento)}</h3><p>${esc(profile.nombre_establecimiento||'Tu establecimiento')}</p><strong>${qty(d.cantidad)} ${esc(show('unidad',d.unidad))}</strong><p><i class="fa-solid fa-location-dot"></i> ${esc(d.direccion_recojo)} · ${esc(d.distrito)}</p><p><i class="fa-regular fa-clock"></i> Recojo hasta ${esc(when(d.fecha_limite_recojo))}</p></div></article>
       <div class="rp-hero"><div class="rp-qty"><strong>${qty(d.cantidad)}</strong><span>${esc(show('unidad',d.unidad))}</span></div><div><small>VAS A DONAR</small><h3>${esc(d.alimento)}</h3><span class="rp-chip">${esc(d.categoria)}</span></div></div>
       <div class="rp-photos">${photos.filter(p=>p.url).map(p=>`<figure><img src="${esc(p.url)}" alt="Foto ${esc(p.title.toLowerCase())}"><figcaption>${esc(p.title)}</figcaption></figure>`).join('')}</div>
       <div class="rp-sections">${donationRows(d,user,profile).map(([title,icon,rows])=>`<section class="rp-section"><h4><i class="${icon}"></i> ${esc(title)}</h4><dl>${rows.map(([k,v])=>`<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl></section>`).join('')}</div>
       <p class="rp-note"><i class="fa-solid fa-file-pdf"></i> Al confirmar, tu donación quedará registrada y se descargará un <strong>comprobante en PDF</strong> con estos mismos datos.</p>
-      ${buttons('close-dialog','confirm-publish','Confirmar y publicar','draft-donation')}
+      ${draftReason ? `<p class="mvp-message warning">${esc(draftReason)} El borrador quedará en Mis donaciones.</p>` : ''}
+      ${buttons('close-dialog','confirm-publish',draftReason ? 'Guardar borrador' : 'Confirmar y publicar','draft-donation')}
     </div>`;
   }
 

@@ -22,7 +22,7 @@ const CATALOG = `d.estado = 'disponible' AND d.borrador = 0 AND d.fecha_limite_r
   AND dt.estado_verificacion = 'verificado' AND ${ELIGIBLE_USER}`;
 const DONATION_STATES = { vencida: 'expirada' };
 
-const EXPIRED = `estado = 'disponible' AND borrador = 0 AND (fecha_limite_recojo <= NOW() OR fecha_limite_aprovechamiento <= NOW() OR fecha_vencimiento <= NOW())`;
+const EXPIRED = `estado = 'disponible' AND (fecha_limite_recojo <= NOW() OR fecha_limite_aprovechamiento <= NOW() OR fecha_vencimiento <= NOW())`;
 export async function expireDonations() {
   if (!(await db.query(`SELECT id_donacion FROM donaciones WHERE ${EXPIRED} LIMIT 1`)).rowCount) return 0;
   return transaction(async client => {
@@ -118,7 +118,6 @@ async function lockedDonation(client, donationId) {
 }
 function checkAvailable(donation, { allowDraft = false } = {}) {
   if (donation.borrador && !allowDraft) fail(409, 'DONATION_DRAFT', 'La donación todavía es un borrador y no admite solicitudes.');
-  if (donation.borrador && allowDraft && donation.estado === 'disponible') return;
   if (donation.estado !== 'disponible' || Date.parse(donation.fecha_limite_recojo) <= Date.now() ||
       (donation.fecha_limite_aprovechamiento && Date.parse(donation.fecha_limite_aprovechamiento) <= Date.now()) ||
       (donation.fecha_vencimiento && Date.parse(donation.fecha_vencimiento) <= Date.now()))
@@ -146,7 +145,7 @@ businessRouter.get('/donaciones/:id', async (req, res) => {
   const [row] = await loadDonations('WHERE d.id_donacion = ?', [id(req.params.id)], req.user);
   if (!row) fail(404, 'DONATION_NOT_FOUND', 'No se encontró la donación.');
   if (req.user.rol === 'donante' && row.id_donante !== req.user.perfil?.id_donante) fail(403, 'NOT_OWNER', 'No tiene permiso para consultar esta donación.');
-  if (req.user.rol === 'organizacion' && row.borrador) fail(403, 'FORBIDDEN', 'La donación no está disponible en el catálogo.');
+  if (req.user.rol === 'organizacion' && !row.codigo_verificacion) fail(403, 'FORBIDDEN', 'La donación no está disponible en el catálogo.');
   const orgId = req.user.perfil?.id_organizacion || -1;
   if (req.user.rol === 'organizacion' && (row.borrador || row.estado !== 'disponible' || row.donante_estado_verificacion !== 'verificado' || !canSignIn(row.donante_estado))) {
     const own = await db.query('SELECT 1 FROM solicitudes WHERE id_donacion = ? AND id_organizacion = ?', [row.id_donacion, orgId]);
@@ -164,18 +163,14 @@ businessRouter.get('/donaciones/:id', async (req, res) => {
 
 businessRouter.post('/donaciones', requireRole('donante'), async (req, res) => {
   requireVerified(req);
-  // El donante declara, bajo su responsabilidad, que el alimento está en buen estado para el consumo.
-  if (req.body.declaracion_buen_estado !== true) fail(422, 'DECLARATION_REQUIRED', 'Para publicar, confirma que el alimento está en buen estado y que la información es correcta.');
-  if (req.body.borrador_fotos !== undefined && typeof req.body.borrador_fotos !== 'boolean') fail(422, 'VALIDATION_ERROR', 'El estado de borrador debe ser verdadero o falso.');
-  const draft = req.body.borrador_fotos === true;
   const value = donationInput(req.body);
-  const columns = Object.entries({ ...toDonationColumns(value, req.user.perfil), borrador: draft });
+  const columns = Object.entries({ ...toDonationColumns(value, req.user.perfil), borrador: 1 });
   const donationId = await transaction(async client => {
     const created = await client.query(`INSERT INTO donaciones (id_donante, ${columns.map(([key]) => key).join(', ')})
       VALUES (?, ${columns.map(() => '?').join(', ')})`, [req.user.perfil.id_donante, ...columns.map(([, v]) => v)]);
-    if (!draft) await client.query("INSERT INTO seguimientos (id_donacion, id_usuario, etapa, responsable, observaciones) VALUES (?, ?, 'publicada', ?, ?)",
-      [created.insertId, req.user.id_usuario, req.user.perfil.nombre_establecimiento.slice(0, 150), 'Donación publicada por el donante.']);
-    await audit(client, req.user.id_usuario, 'donaciones', created.insertId, draft ? 'guardar_borrador' : 'crear', { alimento: value.alimento, declaracion_buen_estado: true });
+    await audit(client, req.user.id_usuario, 'donaciones', created.insertId, 'guardar_borrador', {
+      alimento: value.alimento, estado_alimento: value.estado_alimento_declarado
+    });
     return created.insertId;
   });
   const [row] = await loadDonations('WHERE d.id_donacion = ?', [donationId], req.user);
@@ -190,8 +185,11 @@ businessRouter.patch('/donaciones/:id', requireRole('donante'), async (req, res)
     checkAvailable(existing, { allowDraft: true });
     if ((await client.query(`SELECT 1 FROM solicitudes WHERE id_donacion = ? AND estado IN (${placeholders(ACTIVE_REQUEST_STATES)}) LIMIT 1`, [existing.id_donacion, ...ACTIVE_REQUEST_STATES])).rowCount)
       fail(409, 'DONATION_HAS_REQUESTS', 'No se puede editar una donación con solicitudes activas. Cancele la publicación con un motivo si las condiciones cambiaron.');
-    const value = donationInput({ ...donationFromRow(existing, req.user.perfil), ...req.body }, existing.categoria);
-    const columns = Object.entries(toDonationColumns(value, req.user.perfil));
+    const update = { ...donationFromRow(existing, req.user.perfil), ...req.body };
+    if ('fecha_limite_aprovechamiento_declarada' in req.body && !('fecha_vencimiento' in req.body)) update.fecha_vencimiento = null;
+    const value = donationInput(update, existing.categoria);
+    const returnedToDraft = Object.hasOwn(req.body, 'estado_alimento_declarado') && value.estado_alimento_declarado !== 'sin_novedad';
+    const columns = Object.entries({ ...toDonationColumns(value, req.user.perfil), borrador: existing.borrador || returnedToDraft ? 1 : 0 });
     await client.query(`UPDATE donaciones SET ${columns.map(([key]) => `${key} = ?`).join(', ')}, fecha_actualizacion = CURRENT_TIMESTAMP
       WHERE id_donacion = ?`, [...columns.map(([, v]) => v), existing.id_donacion]);
     await audit(client, req.user.id_usuario, 'donaciones', existing.id_donacion, 'editar', { campos: Object.keys(req.body) });
@@ -207,12 +205,13 @@ businessRouter.post('/donaciones/:id/publicar', requireRole('donante'), async (r
     const existing = await lockedDonation(client, id(req.params.id));
     donationOwner(req, existing);
     if (!existing.borrador) { checkAvailable(existing); return existing.id_donacion; } // Reintentar no duplica la publicación.
-    checkAvailable({ ...existing, borrador: false });
+    checkAvailable(existing, { allowDraft: true });
+    if (existing.estado_alimento_declarado !== 'sin_novedad') fail(409, 'DONATION_CONDITION_UNCONFIRMED', 'Confirma el buen estado del alimento antes de publicar. Puedes dejarlo como borrador mientras lo revisas.');
     const total = Number((await client.query('SELECT COUNT(*) AS total FROM donacion_fotos WHERE id_donacion = ?', [existing.id_donacion])).rows[0].total);
     if (total < 3) fail(409, 'DRAFT_PHOTOS_REQUIRED', `Faltan ${3-total} foto(s). Completa las tres fotos para publicar.`);
     await client.query('UPDATE donaciones SET borrador = 0, fecha_actualizacion = CURRENT_TIMESTAMP WHERE id_donacion = ?', [existing.id_donacion]);
     await client.query("INSERT INTO seguimientos (id_donacion, id_usuario, etapa, responsable, observaciones) VALUES (?, ?, 'publicada', ?, 'Donación publicada después de guardar sus fotos.')", [existing.id_donacion, req.user.id_usuario, req.user.perfil.nombre_establecimiento.slice(0, 150)]);
-    await audit(client, req.user.id_usuario, 'donaciones', existing.id_donacion, 'publicar', { fotos: total });
+    await audit(client, req.user.id_usuario, 'donaciones', existing.id_donacion, 'publicar', { fotos: total, declaracion_buen_estado: true });
     return existing.id_donacion;
   });
   const [row] = await loadDonations('WHERE d.id_donacion = ?', [donationId], req.user);
