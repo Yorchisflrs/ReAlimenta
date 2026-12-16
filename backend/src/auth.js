@@ -3,6 +3,7 @@ import { promisify } from 'node:util';
 import { Router } from 'express';
 import { db, transaction, audit } from './db.js';
 import { config } from './config.js';
+import { sendEmailConfirmation } from './email-confirmation.js';
 import { requireTerms, TERMS } from './terms.js';
 import { isGoogleAdminEmail } from './google-admins.js';
 import { fail } from './errors.js';
@@ -80,13 +81,13 @@ export async function userFromRow(row, client = db) {
   const user = {
     id_usuario: row.id_usuario, nombre: fullName(row), nombres: row.nombres, apellidos: row.apellidos || '',
     correo: row.correo, telefono: row.telefono || '', rol: row.rol, estado: row.estado,
-    es_demostracion: isDemoEmail(row.correo), google_connected: Boolean(row.google_sub), fecha_registro: row.fecha_registro, perfil: null
+    correo_verificado: Boolean(row.correo_verificado_en), es_demostracion: isDemoEmail(row.correo), google_connected: Boolean(row.google_sub), fecha_registro: row.fecha_registro, perfil: null
   };
   if (row.rol === 'donante') user.perfil = donorProfile((await client.query('SELECT * FROM donantes WHERE id_usuario = ?', [row.id_usuario])).rows[0]);
   else if (row.rol === 'organizacion') user.perfil = organizationProfile((await client.query('SELECT * FROM organizaciones WHERE id_usuario = ?', [row.id_usuario])).rows[0]);
   return user;
 }
-export const publicUser = user => ({ id_usuario: user.id_usuario, nombre: user.nombre, correo: user.correo, telefono: user.telefono, rol: user.rol, estado: user.estado, google_connected: user.google_connected });
+export const publicUser = user => ({ id_usuario: user.id_usuario, nombre: user.nombre, correo: user.correo, telefono: user.telefono, rol: user.rol, estado: user.estado, correo_verificado: user.correo_verificado, google_connected: user.google_connected });
 
 export async function loadSession(req, res, next) {
   const session = readSession(sessionCookie(req));
@@ -125,7 +126,7 @@ export function checkOrigin(req, res, next) {
   next();
 }
 export function csrf(req, res, next) {
-  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method) || ['/auth/login', '/auth/register', '/auth/recuperacion/solicitar', '/auth/recuperacion/restablecer'].includes(req.path)) return next();
+  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method) || ['/auth/login', '/auth/register', '/auth/recuperacion/solicitar', '/auth/recuperacion/restablecer', '/auth/correo/confirmar'].includes(req.path)) return next();
   requireAuth(req, res, () => {});
   const value = req.get('x-csrf-token') || '';
   if (!/^[a-f0-9]{64}$/.test(value) || !sameText(value, req.csrfToken))
@@ -228,5 +229,10 @@ authRouter.post('/register', async (req, res) => {
     throw error;
   }
   entryFor(`registro:${req.ip}`).count++;
-  res.status(201).json({ data: result });
+  let correoConfirmacion = 'no_disponible';
+  if (!isDemoEmail(correo)) {
+    try { correoConfirmacion = await sendEmailConfirmation(result.id_usuario); }
+    catch { correoConfirmacion = 'fallo_envio'; }
+  }
+  res.status(201).json({ data: { ...result, confirmacion_correo: correoConfirmacion } });
 });

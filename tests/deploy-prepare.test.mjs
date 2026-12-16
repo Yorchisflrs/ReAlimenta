@@ -55,9 +55,13 @@ test('el arranque crea una base vacía, conserva una existente y rechaza una inc
     const connection = await sandbox.connect();
     try {
       const [[{ total }]] = await connection.query('SELECT COUNT(*) AS total FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE()');
-      assert.equal(Number(total), 17);
+      assert.equal(Number(total), 18);
       const [[{ catalogs }]] = await connection.query('SELECT COUNT(*) AS catalogs FROM catalogos');
+      await connection.query('DROP TABLE confirmaciones_correo');
+      await connection.query('ALTER TABLE usuarios DROP COLUMN correo_verificado_en');
       const second = await prepare();
+      await connection.query('SELECT correo_verificado_en FROM usuarios');
+      await connection.query('SELECT token_hash FROM confirmaciones_correo');
       assert.match(second.stdout, /Base MySQL existente/);
       const [[{ after }]] = await connection.query('SELECT COUNT(*) AS after FROM catalogos');
       assert.equal(Number(after), Number(catalogs));

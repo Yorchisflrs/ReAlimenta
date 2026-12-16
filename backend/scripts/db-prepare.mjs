@@ -1,10 +1,11 @@
-// Prepara una instalación nueva sin tocar una base que ya tenga datos.
+// Inicializa una base vacía o aplica las migraciones aditivas de esta versión.
 // Se ejecuta al arrancar el contenedor porque Railway puede omitir railway.json
 // en servicios nuevos y el volumen todavía no existe durante el build.
 import mysql from 'mysql2/promise';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { config } from '../src/config.js';
+import { prepareReleaseSchema } from './release-schema.mjs';
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const retryable = new Set(['ECONNREFUSED', 'ETIMEDOUT', 'EAI_AGAIN', 'ENOTFOUND', 'PROTOCOL_CONNECTION_LOST']);
@@ -49,8 +50,9 @@ try {
       console.log('Base MySQL vacía: se crea únicamente la estructura y los catálogos iniciales.');
       await run('./db-init.mjs', ['--apply']);
     } else {
-      console.log(`Base MySQL existente (${total} tablas): se comprueba sin modificarla.`);
+      console.log(`Base MySQL existente (${total} tablas): se comprueba y se agregan las columnas o tablas nuevas si faltan.`);
     }
+    await prepareReleaseSchema(async (sql, params) => (await connection.query(sql, params))[0]);
     await run('./db-check.mjs');
   } finally {
     await connection.query("SELECT RELEASE_LOCK('realimenta_schema_bootstrap')").catch(() => {});

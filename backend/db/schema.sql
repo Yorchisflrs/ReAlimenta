@@ -268,6 +268,7 @@ CREATE TABLE `usuarios` (
   `correo` varchar(150) NOT NULL,
   `password_hash` varchar(255) NOT NULL,
   `google_sub` varchar(255) DEFAULT NULL,
+  `correo_verificado_en` datetime DEFAULT NULL,
   `telefono` varchar(20) DEFAULT NULL,
   `rol` enum('donante','organizacion','administrador') NOT NULL,
   `estado` enum('pendiente','activo','suspendido') DEFAULT 'pendiente',
@@ -315,6 +316,17 @@ CREATE TABLE `verificacion_documentos` (
   CONSTRAINT `verificacion_documentos_ibfk_1` FOREIGN KEY (`id_usuario`) REFERENCES `usuarios` (`id_usuario`),
   CONSTRAINT `verificacion_documentos_ibfk_2` FOREIGN KEY (`id_verificacion`) REFERENCES `verificaciones` (`id_verificacion`) ON DELETE SET NULL,
   CONSTRAINT `verificacion_documentos_ibfk_3` FOREIGN KEY (`id_subido_por`) REFERENCES `usuarios` (`id_usuario`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `confirmaciones_correo` (
+  `id_usuario` int(11) NOT NULL,
+  `correo` varchar(150) NOT NULL,
+  `token_hash` char(64) NOT NULL,
+  `vence` datetime NOT NULL,
+  `creado` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id_usuario`),
+  UNIQUE KEY `confirmaciones_correo_hash` (`token_hash`),
+  CONSTRAINT `confirmaciones_correo_usuario_fk` FOREIGN KEY (`id_usuario`) REFERENCES `usuarios` (`id_usuario`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE `recuperacion_contrasenas` (

@@ -459,6 +459,7 @@ businessRouter.patch('/perfil', async (req, res) => {
   const telefono = phone(req.body.telefono ?? req.user.telefono);
   const correo = req.body.correo == null || req.body.correo === req.user.correo ? req.user.correo : registrationEmail(req.body.correo);
   if (correo !== req.user.correo && isGoogleAdminEmail(correo)) fail(409, 'GOOGLE_REQUIRED', 'Este correo está reservado para acceso con Google.');
+  if (correo !== req.user.correo && req.user.google_connected) fail(409, 'GOOGLE_EMAIL_LOCKED', 'El correo de tu cuenta vinculada se conserva para poder entrar con Google.');
   // Las cuentas de prueba conservan su correo: el inicio de sesión de demostración depende de él.
   if (correo !== req.user.correo && isDemoEmail(req.user.correo)) fail(409, 'DEMO_EMAIL_LOCKED', 'El correo de una cuenta de prueba no se puede cambiar.');
   const completingGoogle = req.user.rol !== 'administrador' && req.user.google_connected && (!req.user.telefono || !req.user.perfil?.ubicacion_confirmada || (!req.user.perfil?.foto_url && req.user.perfil?.tipo_establecimiento !== 'particular'));
@@ -481,6 +482,11 @@ businessRouter.patch('/perfil', async (req, res) => {
         if (photo) { next.foto_local = photo.relativePath; previousPhoto = current.foto_local; }
         const entries = Object.entries(next);
         await client.query(`UPDATE ${table} SET ${entries.map(([key]) => `${key} = ?`).join(', ')} WHERE id_usuario = ?`, [...entries.map(([, value]) => value), req.user.id_usuario]);
+      }
+      if (correo !== req.user.correo) {
+        await client.query('UPDATE usuarios SET correo_verificado_en = NULL WHERE id_usuario = ?', [req.user.id_usuario]);
+        await client.query('DELETE FROM confirmaciones_correo WHERE id_usuario = ?', [req.user.id_usuario]);
+        await client.query('DELETE FROM recuperacion_contrasenas WHERE id_usuario = ?', [req.user.id_usuario]);
       }
       // El formulario usa un solo campo de nombre: si cambia, se guarda completo en "nombres".
       if (nombre !== req.user.nombre) await client.query('UPDATE usuarios SET nombres = ?, apellidos = NULL, telefono = ?, correo = ? WHERE id_usuario = ?', [nombre, telefono, correo, req.user.id_usuario]);

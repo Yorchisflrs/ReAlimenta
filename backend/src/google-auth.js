@@ -176,9 +176,12 @@ export function createGoogleRouter({ exchange = exchangeCode, verify = verifyIde
     if (typeof req.query.code !== 'string' || req.query.code.length > 2048) return res.redirect('/login.html?google=error');
     try {
       const payload = await verify(await exchange(req.query.code, flow.verifier));
-      const account = await accountForGoogle(flow, identity(payload, flow.nonce), req.user);
+      const google = identity(payload, flow.nonce);
+      const account = await accountForGoogle(flow, google, req.user);
       if (!canSignIn(account.row.estado)) return res.redirect('/login.html?google=suspended');
       if (!account.fresh && !account.linked) await audit(db, account.row.id_usuario, 'usuarios', account.row.id_usuario, 'iniciar_sesion_google');
+      if (google.authoritativeEmail && !account.row.correo_verificado_en && account.row.correo === google.email)
+        await db.query('UPDATE usuarios SET correo_verificado_en = NOW() WHERE id_usuario = ? AND correo = ? AND google_sub = ?', [account.row.id_usuario, google.email, google.sub]);
       const issued = issueSession(account.row);
       revoke(req.session);
       res.cookie('realimenta_session', issued.token, { ...cookieOptions, maxAge: config.sessionHours * 3600000 });

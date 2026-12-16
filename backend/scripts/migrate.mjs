@@ -4,9 +4,10 @@ import { readFile } from 'node:fs/promises';
 import { db, pool } from '../src/db.js';
 import { inspectSchema } from '../src/schema.js';
 import { CATALOG_TYPES } from '../src/catalogs.js';
+import { prepareReleaseSchema } from './release-schema.mjs';
 
 const apply = process.argv.includes('--apply');
-const expectedMissing = new Set(['catalogos', 'verificaciones', 'verificacion_documentos', 'recuperacion_contrasenas']);
+const expectedMissing = new Set(['catalogos', 'verificaciones', 'verificacion_documentos', 'recuperacion_contrasenas', 'confirmaciones_correo']);
 async function column(table, name) {
   return (await db.query('SELECT COLUMN_TYPE AS tipo, IS_NULLABLE AS nullable, COLUMN_DEFAULT AS def FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?', [table, name])).rows[0];
 }
@@ -62,6 +63,7 @@ try {
     if (seedCatalogs) for (const [type, { defaults }] of Object.entries(CATALOG_TYPES)) {
       for (const [index, value] of defaults.entries()) await db.query('INSERT IGNORE INTO catalogos (tipo, valor, orden) VALUES (?, ?, ?)', [type, value, index + 1]);
     }
+    await prepareReleaseSchema(async (sql, params) => (await db.query(sql, params)).rows);
     const after = await inspectSchema(db);
     if (!after.ok) throw new Error(`La actualización quedó incompleta: ${JSON.stringify(after)}`);
     console.log('Estructura actualizada correctamente.');

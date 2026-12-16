@@ -289,11 +289,14 @@ document.addEventListener('DOMContentLoaded', async () => {
       const rows = list => `<dl class="profile-data-list">${list.map(([name, value]) => pair(name, value || 'Sin completar')).join('')}</dl>`;
       const panel = (icon, title, list) => `<section class="mvp-panel profile-data-panel"><h2><i class="fa-solid ${icon}"></i> ${title}</h2>${rows(list)}</section>`;
       const entityRows = donor ? [[particular ? 'Nombre con el que donas' : 'Nombre del negocio', entity], ['Tipo de donante', particular ? 'Particular' : 'Negocio'], ...(!particular ? [['RUC', p.ruc]] : [])] : [['Tipo de organización', p.tipo_organizacion], ['Nombre de la entidad', entity], ['Personas beneficiadas', Number(p.numero_beneficiarios) ? `${number(p.numero_beneficiarios)} personas` : '']];
+      const emailNotice = !admin && !state.user.es_demostracion && !user.correo_verificado
+        ? '<div class="mvp-message warning"><p>Tu correo está pendiente de confirmar.</p>' + action('Enviar enlace de confirmación', 'resend-email', '', 'btn-secondary') + '</div>' : '';
       const contactRows = [['Representante', user.nombre], ...(admin ? [] : [['DNI del representante', p.dni_representante]]), ['Celular o teléfono', user.telefono], ['Correo electrónico', user.correo]];
       const placeRows = [['Dirección', p.direccion], ['Referencia', p.referencia], ['Distrito', p.distrito], ['Provincia', p.provincia], ['Departamento', p.departamento || 'Puno']];
       const incomplete = !admin && (!user.telefono || !p.direccion || !p.dni_representante || (!donor && !p.tipo_organizacion));
       const googleAction = user.google_connected ? '<span class="small-muted">Google vinculado</span>' : action('<i class="fa-brands fa-google"></i> Vincular Google', 'link-google', '', 'btn-secondary');
       setContent(`${heading('Mi perfil', admin ? 'Tus datos de acceso a la plataforma.' : 'Así te ven las demás personas de la red cuando coordinan contigo.', `${action('<i class="fa-regular fa-pen-to-square"></i> Modificar mis datos', 'edit-profile', '', 'btn-primary')}${googleAction}`)}
+        ${emailNotice}
         ${incomplete ? '<div class="mvp-message neutral">Completa tus datos y la dirección del local en <strong>Modificar mis datos</strong>. Administración debe verificar el perfil antes de que publiques o solicites alimentos.</div>' : ''}
         <section class="mvp-panel profile-hero">${profilePhoto(admin ? null : p.foto_url, entity, 'xl')}<div><span class="section-kicker">${admin ? 'ADMINISTRACIÓN' : donor ? 'DONANTE' : 'ENTIDAD BENEFICIARIA'}</span><h2>${escape(entity)}</h2><p>${escape([admin ? '' : donor ? (particular ? 'Donante particular' : 'Negocio donante') : p.tipo_organizacion, p.distrito].filter(Boolean).join(' · ') || user.correo)}</p>${admin ? '' : badge(p.estado_verificacion || 'pendiente')}${!admin && !p.foto_url ? '<p class="small-muted profile-photo-hint"><i class="fa-solid fa-camera"></i> Sube la foto de tu fachada o tu logo para que te reconozcan al llegar.</p>' : ''}</div></section>
         <div class="profile-data-grid">${admin ? '' : panel(donor ? 'fa-store' : 'fa-people-roof', donor ? 'Datos del negocio' : 'Datos de la entidad', entityRows)}${panel('fa-id-card', 'Representante y contacto', contactRows)}${admin ? '' : `<section class="mvp-panel profile-data-panel profile-place-panel"><h2><i class="fa-solid fa-location-dot"></i> Ubicación del local</h2>${rows(placeRows)}<div class="map-surface profile-map" id="profile-map"></div></section>`}</div>`, 'Mi perfil');
@@ -393,6 +396,17 @@ document.addEventListener('DOMContentLoaded', async () => {
       const id = button.dataset.id;
       switch (button.dataset.action) {
         case 'navigate': await navigate(button.dataset.target); break;
+        case 'resend-email': {
+          const result = await REA.request('/api/auth/correo/reenviar', { method: 'POST' });
+          const messages = {
+            enviado: 'Revisa tu correo y la carpeta de correo no deseado.',
+            espera: 'Ya se pidió un enlace. Espera un minuto para pedir otro.',
+            confirmado: 'Tu correo ya está confirmado.'
+          };
+          toast(messages[result.data.estado] || 'El correo de confirmación no está disponible. Inténtalo más tarde.');
+          if (result.data.estado === 'confirmado') await renderProfile();
+          break;
+        }
         case 'refresh': if (!state.ready) { location.reload(); break; } await loadData(); await navigate(state.current); toast('Datos actualizados desde el servidor.'); break;
         case 'detail': await navigate('detalle', { id }); break;
         case 'route': await navigate('detalle', { id }); $('#route-workspace')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); break;

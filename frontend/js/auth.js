@@ -148,8 +148,10 @@ document.addEventListener('DOMContentLoaded', () => {
       else Object.assign(perfil, { nombre: register.entidad.value.trim(), tipo_organizacion: register.tipo_organizacion.value, numero_beneficiarios: Number(register.numero_beneficiarios.value) });
       const file = photoInput.files[0];
       const foto = file ? { tipo: file.type, datos: await readBase64(file) } : undefined;
-      await REA.request('/api/auth/register', { method: 'POST', body: { nombre: register.nombre.value.trim(), correo: register.correo.value.trim().toLowerCase(), telefono: register.telefono.value.trim(), contrasena: register.contrasena.value, rol: role, perfil, foto, acepta_datos: register.acepta_datos.checked, acepta_terminos: register.acepta_terminos.checked, version_terminos: register.version_terminos.value } });
-      showMessage('Tu cuenta está pendiente de verificación. Puedes iniciar sesión y revisar tu perfil. Cuando administración verifique tus datos, podrás publicar o solicitar donaciones según tu rol.', true);
+      const result = await REA.request('/api/auth/register', { method: 'POST', body: { nombre: register.nombre.value.trim(), correo: register.correo.value.trim().toLowerCase(), telefono: register.telefono.value.trim(), contrasena: register.contrasena.value, rol: role, perfil, foto, acepta_datos: register.acepta_datos.checked, acepta_terminos: register.acepta_terminos.checked, version_terminos: register.version_terminos.value } });
+      const sent = result.data.confirmacion_correo === 'enviado';
+      const email = sent ? 'Revisa tu correo, incluida la carpeta de correo no deseado, para confirmarlo.' : 'El correo de confirmación no se pudo enviar. Puedes volver a pedirlo desde Mi perfil.';
+      showMessage(`Cuenta creada. ${email} Puedes iniciar sesión y revisar tu perfil. Administración debe verificar tus datos antes de habilitar las donaciones.`, true);
       register.hidden = true;
       document.querySelector('[data-registration-success]').hidden = false;
     } catch (error) { showMessage(error.message); }
